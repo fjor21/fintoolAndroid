@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.model.PlanTier
 import com.example.data.model.SpanishRegion
 import com.example.data.model.UserProfile
@@ -458,7 +459,6 @@ fun ProfileSettingsBottomSheet(
     val strings = LocalStrings.current
     val currentLanguage = LocalAppLanguage.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
 
     var nameText by remember(profile) { mutableStateOf(profile?.displayName.orEmpty()) }
     var incomeText by remember(profile, currentLanguage) {
@@ -472,9 +472,6 @@ fun ProfileSettingsBottomSheet(
     }
     var region by remember(profile) { mutableStateOf(profile?.regionEnum() ?: SpanishRegion.MADRID) }
     var efMonthsText by remember(profile) { mutableStateOf((profile?.emergencyFundMonths ?: 6L).toString()) }
-
-    var backendUrl by remember { mutableStateOf("") }
-    var backendStatus by remember { mutableStateOf<BackendConnectionStatus>(BackendConnectionStatus.NotConfigured) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -581,60 +578,67 @@ fun ProfileSettingsBottomSheet(
                 shape = RoundedCornerShape(14.dp),
             ) { Text(strings.profSave) }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (BuildConfig.DEBUG) {
+                val scope = rememberCoroutineScope()
+                var backendUrl by remember { mutableStateOf("") }
+                var backendStatus by remember { mutableStateOf<BackendConnectionStatus>(BackendConnectionStatus.NotConfigured) }
 
-            Text(strings.profBackendTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(strings.profBackendSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(
-                value = backendUrl,
-                onValueChange = { backendUrl = it },
-                label = { Text(strings.profBackendUrlLabel) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val api = BackendApiFactory.create(backendUrl)
-                        if (api == null) {
-                            backendStatus = BackendConnectionStatus.Error(strings.profInvalidUrl)
-                        } else {
-                            backendStatus = BackendConnectionStatus.Checking
-                            scope.launch {
-                                backendStatus = try {
-                                    val resp = api.checkHealth()
-                                    BackendConnectionStatus.Connected(resp.status.ifBlank { "OK" })
-                                } catch (e: Exception) {
-                                    BackendConnectionStatus.Error(e.localizedMessage ?: strings.errorLabel)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Text(strings.profBackendTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(strings.profBackendSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = backendUrl,
+                    onValueChange = { backendUrl = it },
+                    label = { Text(strings.profBackendUrlLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("debug_backend_url_input"),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val api = BackendApiFactory.create(backendUrl)
+                            if (api == null) {
+                                backendStatus = BackendConnectionStatus.Error(strings.profInvalidUrl)
+                            } else {
+                                backendStatus = BackendConnectionStatus.Checking
+                                scope.launch {
+                                    backendStatus = try {
+                                        val resp = api.checkHealth()
+                                        BackendConnectionStatus.Connected(resp.status.ifBlank { "OK" })
+                                    } catch (e: Exception) {
+                                        BackendConnectionStatus.Error(e.localizedMessage ?: strings.errorLabel)
+                                    }
                                 }
                             }
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.profTestHealth)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("debug_backend_health_button"),
+                    ) {
+                        Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.profTestHealth)
+                    }
+                    val statusLabel = when (val s = backendStatus) {
+                        BackendConnectionStatus.NotConfigured -> strings.profNotConnected
+                        BackendConnectionStatus.Checking -> strings.profChecking
+                        is BackendConnectionStatus.Connected -> strings.profConnected(s.statusText)
+                        is BackendConnectionStatus.Error -> s.message
+                    }
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when (backendStatus) {
+                            is BackendConnectionStatus.Connected -> Emerald600
+                            is BackendConnectionStatus.Error -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                val statusLabel = when (val s = backendStatus) {
-                    BackendConnectionStatus.NotConfigured -> strings.profNotConnected
-                    BackendConnectionStatus.Checking -> strings.profChecking
-                    is BackendConnectionStatus.Connected -> strings.profConnected(s.statusText)
-                    is BackendConnectionStatus.Error -> s.message
-                }
-                Text(
-                    text = statusLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = when (backendStatus) {
-                        is BackendConnectionStatus.Connected -> Emerald600
-                        is BackendConnectionStatus.Error -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.weight(1f),
-                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
