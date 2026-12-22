@@ -430,6 +430,7 @@ private fun FinanToolMainShell(
                 }
             },
             onRestorePurchases = viewModel::restorePurchases,
+            onRetryPendingVerification = viewModel::retryPendingBillingVerification,
             onRefreshBilling = viewModel::refreshBilling,
             onDismissFeedback = viewModel::dismissBillingFeedback,
             onDismiss = { showPlansSheet = false },

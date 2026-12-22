@@ -9,6 +9,7 @@ import com.example.data.network.BackendEnvironmentConfig
 import com.example.data.network.FinanToolBackendApi
 import com.example.data.network.PlayBillingStatusResponse
 import com.example.data.network.PlayVerifyPurchaseRequest
+import com.example.data.network.PlayVerifyPurchaseResponse
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CancellationException
@@ -19,42 +20,48 @@ import java.util.Locale
 
 private const val TAG = "BillingRepo"
 
-/** Domain exceptions for backend Play Billing verification and status endpoints. */
-sealed class BillingBackendException(message: String) : Exception(message) {
+/** Domain exceptions for backend Play Billing verification and status endpoints (Sprint 4C.2). */
+sealed class BillingBackendException(
+    message: String,
+    val isTransientVerificationFailure: Boolean = false,
+) : Exception(message) {
     data object BackendNotConfigured : BillingBackendException("Backend URL not configured")
     data object Unauthorized : BillingBackendException("Authentication required")
     data object AppCheckFailed : BillingBackendException("App Check verification failed")
     data object EmailNotVerified : BillingBackendException("Email verification required")
+    data object ObfuscatedAccountMismatch : BillingBackendException("Purchase belongs to a different account hash")
     data object TokenAlreadyOwnedByOtherAccount : BillingBackendException("Purchase token linked to another account")
     data class Forbidden(val code: String?) : BillingBackendException("Access forbidden")
     data class BadRequest(val code: String?) : BillingBackendException("Invalid purchase payload")
-    data object ServiceUnavailable : BillingBackendException("Billing verification temporarily unavailable")
-    data object EmptyResponse : BillingBackendException("Empty billing response")
-    data object Timeout : BillingBackendException("Billing request timed out")
-    data object NetworkError : BillingBackendException("Network unavailable")
-    data class ServerError(val httpCode: Int) : BillingBackendException("Server error")
+    data object GooglePlayApiError : BillingBackendException("Google Play verification upstream error", isTransientVerificationFailure = true)
+    data object ServiceUnavailable : BillingBackendException("Billing verification temporarily unavailable", isTransientVerificationFailure = true)
+    data object EmptyResponse : BillingBackendException("Empty billing response", isTransientVerificationFailure = true)
+    data object Timeout : BillingBackendException("Billing request timed out", isTransientVerificationFailure = true)
+    data object NetworkError : BillingBackendException("Network unavailable", isTransientVerificationFailure = true)
+    data class ServerError(val httpCode: Int) : BillingBackendException("Server error", isTransientVerificationFailure = httpCode >= 500)
 }
 
 interface BillingBackendClient {
     val isConfigured: Boolean
+    fun isEmailVerified(): Boolean
     suspend fun fetchStatus(): Result<PlayBillingStatusResponse>
     suspend fun verifyPurchase(
         purchaseToken: String,
         productId: String,
         basePlanId: String,
-    ): Result<PlayBillingStatusResponse>
+    ): Result<PlayVerifyPurchaseResponse>
 }
 
 /**
- * Retrofit-backed billing repository targeting:
- * - `POST /api/v1/billing/google-play/verify`
- * - `GET  /api/v1/billing/status`
+ * Retrofit-backed billing repository aligned with Sprint 4C.1 backend endpoints:
+ * - `POST /api/v1/billing/google-play/verify` -> [PlayVerifyPurchaseResponse]
+ * - `GET  /api/v1/billing/status` -> [PlayBillingStatusResponse]
  *
  * Security rules:
  * - Attaches `Authorization: Bearer <Firebase ID Token>` and `X-Firebase-AppCheck`.
  * - Single forced token-refresh retry on HTTP 401 ONLY.
  * - No blind retries on 4xx/409/5xx verification failures.
- * - Never logs `purchaseToken`, `Authorization`, or `X-Firebase-AppCheck`.
+ * - Never logs `purchaseToken`, `Authorization`, `X-Firebase-AppCheck`, or UID hashes.
  */
 class BillingRepository(
     private val api: FinanToolBackendApi?,
@@ -79,6 +86,8 @@ class BillingRepository(
     override val isConfigured: Boolean
         get() = configured && api != null
 
+    override fun isEmailVerified(): Boolean = tokenProvider.isEmailVerified()
+
     override suspend fun fetchStatus(): Result<PlayBillingStatusResponse> {
         val service = api ?: return Result.failure(BillingBackendException.BackendNotConfigured)
         if (!configured) return Result.failure(BillingBackendException.BackendNotConfigured)
@@ -94,7 +103,7 @@ class BillingRepository(
         purchaseToken: String,
         productId: String,
         basePlanId: String,
-    ): Result<PlayBillingStatusResponse> {
+    ): Result<PlayVerifyPurchaseResponse> {
         val service = api ?: return Result.failure(BillingBackendException.BackendNotConfigured)
         if (!configured) return Result.failure(BillingBackendException.BackendNotConfigured)
         if (purchaseToken.isBlank()) {
@@ -174,13 +183,15 @@ class BillingRepository(
             403 -> when {
                 errCode == "EMAIL_NOT_VERIFIED" || errCode == "EMAIL_VERIFICATION_REQUIRED" ->
                     BillingBackendException.EmailNotVerified
+                errCode == "OBFUSCATED_ACCOUNT_MISMATCH" ->
+                    BillingBackendException.ObfuscatedAccountMismatch
                 errCode?.contains("APP_CHECK") == true ->
                     BillingBackendException.AppCheckFailed
                 else -> BillingBackendException.Forbidden(errCode)
             }
             409 -> BillingBackendException.TokenAlreadyOwnedByOtherAccount
+            502 -> BillingBackendException.GooglePlayApiError
             503 -> BillingBackendException.ServiceUnavailable
-            in 500..599 -> BillingBackendException.ServerError(code)
             else -> BillingBackendException.ServerError(code)
         }
     }

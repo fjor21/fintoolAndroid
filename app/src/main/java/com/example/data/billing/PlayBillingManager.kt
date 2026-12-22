@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.security.MessageDigest
+import java.util.Locale
 import kotlin.coroutines.resume
 
 private const val BILLING_TAG = "PlayBillingMgr"
@@ -46,6 +47,7 @@ data class PlayPurchaseRecord(
     val productId: String,
     val basePlanId: String,
     val purchaseState: PlayPurchaseState,
+    val isAcknowledged: Boolean = false,
 )
 
 enum class PlayPurchaseState {
@@ -88,11 +90,13 @@ interface PlayBillingGateway {
 
 /**
  * Non-reversible SHA-256 hash of the Firebase UID used for `obfuscatedAccountId`.
+ * Matches backend `hashFirebaseUid(uid)` (`sha256(utf8)` -> 64 lowercase hex chars).
  * Prevents cross-account purchase-token theft without sending raw UID or PII to Play Billing.
  */
 fun hashObfuscatedAccountId(firebaseUid: String): String {
+    require(firebaseUid.isNotBlank()) { "Firebase UID must not be blank" }
     val digest = MessageDigest.getInstance("SHA-256").digest(firebaseUid.toByteArray(Charsets.UTF_8))
-    return digest.joinToString("") { "%02x".format(it) }.take(64)
+    return digest.joinToString("") { "%02x".format(Locale.US, it) }
 }
 
 /**
@@ -125,6 +129,7 @@ class PlayBillingManager(
                             productId = BillingCatalog.PRODUCT_ID_PREMIUM,
                             basePlanId = lastSelectedBasePlanId,
                             purchaseState = mapPurchaseState(purchase.purchaseState),
+                            isAcknowledged = purchase.isAcknowledged,
                         )
                     }
                 if (mapped.isNotEmpty()) {
@@ -278,11 +283,12 @@ class PlayBillingManager(
                         PlayPurchaseRecord(
                             purchaseToken = purchase.purchaseToken,
                             productId = BillingCatalog.PRODUCT_ID_PREMIUM,
-                            // Play Billing `Purchase` does not expose basePlanId directly on restore;
-                            // backend Developer API response is authoritative.
-                            basePlanId = lastSelectedBasePlanId.takeIf { it in BillingCatalog.ALLOWED_BASE_PLANS }
-                                ?: BillingCatalog.BASE_PLAN_MONTHLY,
+                            // Play Billing `Purchase` does not expose basePlanId on restore;
+                            // send a valid auxiliary catalog value while the backend verification response
+                            // remains authoritative for the real basePlanId.
+                            basePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
                             purchaseState = mapPurchaseState(purchase.purchaseState),
+                            isAcknowledged = purchase.isAcknowledged,
                         )
                     }
                 cont.resume(Result.success(mapped))

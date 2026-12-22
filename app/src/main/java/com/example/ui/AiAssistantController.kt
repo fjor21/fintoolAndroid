@@ -112,7 +112,7 @@ class AiAssistantController(
         aiClient.fetchUsage()
             .onSuccess { resp ->
                 _usageState.value = AiUsageSnapshot.fromServer(resp)
-                resp.consentGranted?.let { serverGranted ->
+                resp.consent?.granted?.let { serverGranted ->
                     val status = if (serverGranted) AiConsentStatus.GRANTED else AiConsentStatus.DECLINED
                     _consentState.value = status
                     try {

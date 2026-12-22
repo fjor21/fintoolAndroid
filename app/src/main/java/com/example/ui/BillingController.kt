@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.data.billing.BillingBackendClient
 import com.example.data.billing.BillingBackendException
 import com.example.data.billing.BillingCatalog
+import com.example.data.billing.NormalizedSubscriptionState
 import com.example.data.billing.PlayBillingErrorCode
 import com.example.data.billing.PlayBillingException
 import com.example.data.billing.PlayBillingGateway
@@ -15,6 +16,7 @@ import com.example.data.billing.PlayPurchaseUpdate
 import com.example.data.billing.SubscriptionLifecycleStatus
 import com.example.data.model.PlanTier
 import com.example.data.network.PlayBillingStatusResponse
+import com.example.data.network.PlayVerifyPurchaseResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +24,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 private const val BILLING_CTRL_TAG = "BillingCtrl"
 
@@ -36,12 +37,17 @@ sealed interface BillingFeedback {
     data object PlayUnavailable : BillingFeedback
     data object ProductUnavailable : BillingFeedback
     data object AlreadyOwned : BillingFeedback
+    data object InvalidPurchase : BillingFeedback
+    data object ObfuscatedAccountMismatch : BillingFeedback
     data object TokenOwnedByOtherAccount : BillingFeedback
     data object Unauthorized : BillingFeedback
     data object AppCheckFailed : BillingFeedback
     data object EmailNotVerified : BillingFeedback
+    data object GooglePlayApiError : BillingFeedback
+    data object Timeout : BillingFeedback
     data object NetworkError : BillingFeedback
     data object ServiceUnavailable : BillingFeedback
+    data object AccountRegistrationRequired : BillingFeedback
     data object VerificationRejected : BillingFeedback
 }
 
@@ -53,17 +59,13 @@ data class BillingUiState(
     val isPurchasing: Boolean = false,
     val isVerifying: Boolean = false,
     val isRestoring: Boolean = false,
+    val isAccountMappingRegistered: Boolean = false,
+    val canRetryVerification: Boolean = false,
     val selectedBasePlanId: String = BillingCatalog.BASE_PLAN_ANNUAL,
     val monthlyOffer: PlayProductOffer? = null,
     val annualOffer: PlayProductOffer? = null,
     val annualSavingsPercent: Int? = null,
-    val subscriptionStatus: SubscriptionLifecycleStatus = SubscriptionLifecycleStatus.FREE,
-    val activePlanTier: PlanTier = PlanTier.FREE,
-    val activeBasePlanId: String? = null,
-    val autoRenewing: Boolean? = null,
-    val expiryTime: String? = null,
-    val aiDailyLimit: Int? = null,
-    val isAuthoritative: Boolean = false,
+    val subscription: NormalizedSubscriptionState = NormalizedSubscriptionState(),
     val feedback: BillingFeedback? = null,
 ) {
     val isBusy: Boolean
@@ -76,22 +78,64 @@ data class BillingUiState(
         }
 
     val hasActivePremium: Boolean
-        get() = activePlanTier == PlanTier.PREMIUM || activePlanTier == PlanTier.BUNDLE
+        get() = subscription.hasPremium
+
+    val activePlanTier: PlanTier
+        get() = subscription.planTier
+
+    val subscriptionStatus: SubscriptionLifecycleStatus
+        get() = subscription.subscriptionStatus
+
+    val activeBasePlanId: String?
+        get() = subscription.basePlanId
+
+    val autoRenewEnabled: Boolean
+        get() = subscription.autoRenewEnabled
+
+    val cancelAtPeriodEnd: Boolean
+        get() = subscription.cancelAtPeriodEnd
+
+    val expiryTime: String?
+        get() = subscription.expiryTime
+
+    val aiDailyLimit: Int?
+        get() = if (subscription.isAuthoritative) subscription.dailyAiLimit else null
+
+    val isAuthoritative: Boolean
+        get() = subscription.isAuthoritative
+
+    val isTestPurchase: Boolean
+        get() = subscription.isTestPurchase
+
+    val isEmailVerified: Boolean
+        get() = subscription.emailVerified != false
 
     val isCurrentSelectionActive: Boolean
         get() = hasActivePremium &&
+            !cancelAtPeriodEnd &&
             subscriptionStatus in setOf(SubscriptionLifecycleStatus.ACTIVE, SubscriptionLifecycleStatus.IN_GRACE_PERIOD) &&
             activeBasePlanId == selectedBasePlanId
+
+    val canStartPurchase: Boolean
+        get() = isBackendConfigured &&
+            isAccountMappingRegistered &&
+            isEmailVerified &&
+            selectedOffer != null &&
+            !isBusy &&
+            !isCurrentSelectionActive
 }
 
 /**
- * Pure Kotlin state controller for native Google Play Billing (Sprint 4B-2).
+ * Pure Kotlin state controller for native Google Play Billing aligned with Sprint 4C.1 backend contracts.
  *
- * Authority rules:
- * - Backend responses from `GET /api/v1/billing/status` and `POST /api/v1/billing/google-play/verify`
- *   are the SINGLE source of truth for `activePlanTier` and `subscriptionStatus`.
- * - NEVER grants Premium from local booleans, `PENDING` purchases, or unverified Play callbacks.
- * - Never persists Premium state in DataStore.
+ * Authority & security rules:
+ * - Backend `entitled` (verify) and `hasPremium` (status) are the SINGLE source of truth for Premium.
+ * - Registers `googlePlayAccounts/{sha256(uid)}` via `GET /api/v1/billing/status` after sign-in and email
+ *   verification, and blocks purchases until that registration succeeds.
+ * - Post-purchase & restore sequence: `POST /api/v1/billing/google-play/verify` -> `GET /api/v1/billing/status`
+ *   -> `onEntitlementUpdated()` (`GET /api/v1/assistant/usage`).
+ * - NEVER grants Premium from local state, `PENDING` purchases, `incomplete` server status, or network errors.
+ * - Never persists Premium or purchase tokens to DataStore and never calls client-side `acknowledgePurchase`.
  * - Scoped strictly to one Firebase `uid`; torn down and recreated on account switch.
  */
 class BillingController(
@@ -100,16 +144,28 @@ class BillingController(
     private val billingBackend: BillingBackendClient,
     private val scope: CoroutineScope,
     private val onEntitlementUpdated: () -> Unit = {},
+    autoRegisterOnInit: Boolean = true,
 ) {
     private val _uiState = MutableStateFlow(
         BillingUiState(isBackendConfigured = billingBackend.isConfigured)
     )
     val uiState: StateFlow<BillingUiState> = _uiState.asStateFlow()
 
+    /**
+     * Transient in-memory holder for purchases whose backend verification failed due to network/timeout/5xx.
+     * Never persisted to DataStore and never logged. Cleared on successful verification, terminal 4xx, or release().
+     */
+    private var pendingRetryPurchases: List<PlayPurchaseRecord> = emptyList()
+
     init {
         scope.launch {
             billingGateway.purchaseUpdates.collect { update ->
                 handlePurchaseUpdate(update)
+            }
+        }
+        if (autoRegisterOnInit && billingBackend.isConfigured && firebaseUid.isNotBlank()) {
+            scope.launch {
+                refreshStatusInternal(showUnverifiedFeedback = false)
             }
         }
     }
@@ -123,7 +179,7 @@ class BillingController(
         _uiState.update { it.copy(feedback = null) }
     }
 
-    /** Refreshes Play Store product offers and authoritative backend billing status. */
+    /** Refreshes Play Store product offers and authoritative backend billing status (and account mapping). */
     fun refreshAll() {
         refreshOffers()
         refreshStatus()
@@ -173,32 +229,97 @@ class BillingController(
                 it.copy(
                     isBackendConfigured = false,
                     isLoadingStatus = false,
-                    isAuthoritative = false,
+                    isAccountMappingRegistered = false,
+                    subscription = it.subscription.copy(isAuthoritative = false),
+                )
+            }
+            return
+        }
+        if (firebaseUid.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    isLoadingStatus = false,
+                    isAccountMappingRegistered = false,
+                    feedback = BillingFeedback.Unauthorized,
                 )
             }
             return
         }
         if (_uiState.value.isLoadingStatus) return
-        _uiState.update { it.copy(isLoadingStatus = true, isBackendConfigured = true) }
         scope.launch {
-            billingBackend.fetchStatus()
-                .onSuccess { resp -> applyAuthoritativeStatus(resp, notifyEntitlement = false) }
-                .onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            isLoadingStatus = false,
-                            feedback = mapBackendError(error),
-                        )
-                    }
-                }
+            refreshStatusInternal(showUnverifiedFeedback = true)
         }
+    }
+
+    private suspend fun refreshStatusInternal(showUnverifiedFeedback: Boolean) {
+        if (!billingBackend.isConfigured || firebaseUid.isBlank()) return
+        if (!billingBackend.isEmailVerified()) {
+            _uiState.update {
+                it.copy(
+                    isBackendConfigured = true,
+                    isLoadingStatus = false,
+                    isAccountMappingRegistered = false,
+                    subscription = it.subscription.copy(emailVerified = false),
+                    feedback = if (showUnverifiedFeedback) BillingFeedback.EmailNotVerified else it.feedback,
+                )
+            }
+            return
+        }
+
+        _uiState.update { it.copy(isLoadingStatus = true, isBackendConfigured = true) }
+        billingBackend.fetchStatus()
+            .onSuccess { resp ->
+                applyStatusResponse(resp, forceNotifyEntitlement = false)
+            }
+            .onFailure { error ->
+                val mapped = mapBackendError(error)
+                _uiState.update {
+                    it.copy(
+                        isLoadingStatus = false,
+                        isAccountMappingRegistered = false,
+                        subscription = if (error is BillingBackendException.EmailNotVerified) {
+                            it.subscription.copy(emailVerified = false)
+                        } else {
+                            it.subscription
+                        },
+                        feedback = mapped,
+                    )
+                }
+            }
     }
 
     fun launchSelectedPurchase(activity: Activity) {
         val current = _uiState.value
         if (current.isBusy) return
+        if (firebaseUid.isBlank()) {
+            _uiState.update { it.copy(feedback = BillingFeedback.Unauthorized) }
+            return
+        }
         if (!billingBackend.isConfigured) {
             _uiState.update { it.copy(feedback = BillingFeedback.BackendNotConfigured) }
+            return
+        }
+        if (!billingBackend.isEmailVerified() || current.subscription.emailVerified == false) {
+            _uiState.update {
+                it.copy(
+                    isAccountMappingRegistered = false,
+                    subscription = it.subscription.copy(emailVerified = false),
+                    feedback = BillingFeedback.EmailNotVerified,
+                )
+            }
+            return
+        }
+        if (!current.isAccountMappingRegistered) {
+            val preservedFeedback = current.feedback?.takeIf {
+                it is BillingFeedback.ServiceUnavailable ||
+                    it is BillingFeedback.NetworkError ||
+                    it is BillingFeedback.Timeout ||
+                    it is BillingFeedback.GooglePlayApiError ||
+                    it is BillingFeedback.Unauthorized ||
+                    it is BillingFeedback.AppCheckFailed ||
+                    it is BillingFeedback.EmailNotVerified
+            } ?: BillingFeedback.AccountRegistrationRequired
+            _uiState.update { it.copy(feedback = preservedFeedback) }
             return
         }
         val offer = current.selectedOffer
@@ -226,10 +347,33 @@ class BillingController(
         }
     }
 
+    /** Retries backend verification for purchases retained in memory after a transient network/5xx error. */
+    fun retryPendingVerification() {
+        val toRetry = pendingRetryPurchases
+        if (toRetry.isEmpty() || _uiState.value.isBusy) return
+        scope.launch {
+            verifyReceivedPurchases(toRetry, isRestore = false)
+        }
+    }
+
     fun restorePurchases() {
         if (_uiState.value.isBusy) return
+        if (firebaseUid.isBlank()) {
+            _uiState.update { it.copy(feedback = BillingFeedback.Unauthorized) }
+            return
+        }
         if (!billingBackend.isConfigured) {
             _uiState.update { it.copy(feedback = BillingFeedback.BackendNotConfigured) }
+            return
+        }
+        if (!billingBackend.isEmailVerified()) {
+            _uiState.update {
+                it.copy(
+                    isAccountMappingRegistered = false,
+                    subscription = it.subscription.copy(emailVerified = false),
+                    feedback = BillingFeedback.EmailNotVerified,
+                )
+            }
             return
         }
 
@@ -250,7 +394,11 @@ class BillingController(
                 _uiState.update {
                     it.copy(
                         isRestoring = false,
-                        subscriptionStatus = SubscriptionLifecycleStatus.PENDING,
+                        subscription = if (it.hasActivePremium) {
+                            it.subscription
+                        } else {
+                            it.subscription.copy(subscriptionStatus = SubscriptionLifecycleStatus.PENDING)
+                        },
                         feedback = BillingFeedback.PurchasePending,
                     )
                 }
@@ -261,7 +409,7 @@ class BillingController(
                 // Confirm authoritative status from backend (handles previously expired/revoked subs).
                 billingBackend.fetchStatus()
                     .onSuccess { resp ->
-                        applyAuthoritativeStatus(resp, notifyEntitlement = true)
+                        applyStatusResponse(resp, forceNotifyEntitlement = true)
                         _uiState.update {
                             it.copy(
                                 isRestoring = false,
@@ -281,34 +429,7 @@ class BillingController(
                 return@launch
             }
 
-            var verifiedActive = false
-            var lastError: Throwable? = null
-            for (record in purchasedItems) {
-                val res = billingBackend.verifyPurchase(
-                    purchaseToken = record.purchaseToken,
-                    productId = record.productId,
-                    basePlanId = record.basePlanId,
-                )
-                res.onSuccess { statusResp ->
-                    applyAuthoritativeStatus(statusResp, notifyEntitlement = true)
-                    if (_uiState.value.hasActivePremium) {
-                        verifiedActive = true
-                    }
-                }.onFailure { error ->
-                    lastError = error
-                }
-            }
-
-            _uiState.update {
-                it.copy(
-                    isRestoring = false,
-                    feedback = when {
-                        verifiedActive -> BillingFeedback.RestoreSuccess
-                        lastError != null -> mapBackendError(lastError)
-                        else -> BillingFeedback.RestoreNothingFound
-                    },
-                )
-            }
+            verifyReceivedPurchases(purchasedItems, isRestore = true)
         }
     }
 
@@ -334,7 +455,11 @@ class BillingController(
                         it.copy(
                             isPurchasing = false,
                             isVerifying = false,
-                            subscriptionStatus = if (it.hasActivePremium) it.subscriptionStatus else SubscriptionLifecycleStatus.PENDING,
+                            subscription = if (it.hasActivePremium) {
+                                it.subscription
+                            } else {
+                                it.subscription.copy(subscriptionStatus = SubscriptionLifecycleStatus.PENDING)
+                            },
                             feedback = BillingFeedback.PurchasePending,
                         )
                     }
@@ -342,7 +467,7 @@ class BillingController(
                 }
 
                 if (purchased.isNotEmpty()) {
-                    verifyReceivedPurchases(purchased)
+                    verifyReceivedPurchases(purchased, isRestore = false)
                 } else {
                     _uiState.update { it.copy(isPurchasing = false, isVerifying = false) }
                 }
@@ -350,43 +475,104 @@ class BillingController(
         }
     }
 
-    private suspend fun verifyReceivedPurchases(records: List<PlayPurchaseRecord>) {
+    /**
+     * Authoritative Sprint 4C.2 verification sequence:
+     * 1. `POST /api/v1/billing/google-play/verify`
+     * 2. `GET  /api/v1/billing/status` (synchronizes account mapping and full server snapshot)
+     * 3. `onEntitlementUpdated()` -> triggers `GET /api/v1/assistant/usage`
+     *
+     * Never grants Premium on error, `PENDING`, or `incomplete`. Retains transient failures in memory only
+     * so the user can retry verification without repeating checkout or calling client-side acknowledge.
+     */
+    private suspend fun verifyReceivedPurchases(
+        records: List<PlayPurchaseRecord>,
+        isRestore: Boolean,
+    ) {
         if (!billingBackend.isConfigured) {
             _uiState.update {
-                it.copy(isPurchasing = false, isVerifying = false, feedback = BillingFeedback.BackendNotConfigured)
+                it.copy(
+                    isPurchasing = false,
+                    isVerifying = false,
+                    isRestoring = false,
+                    feedback = BillingFeedback.BackendNotConfigured,
+                )
             }
             return
         }
 
-        _uiState.update { it.copy(isPurchasing = false, isVerifying = true, feedback = null) }
+        _uiState.update {
+            it.copy(
+                isPurchasing = false,
+                isVerifying = !isRestore,
+                isRestoring = isRestore,
+                feedback = null,
+            )
+        }
         try {
             var lastError: Throwable? = null
+            var anyVerifiedSuccess = false
             var grantedPremium = false
-            var sawPendingFromServer = false
+            var sawPendingOrIncomplete = false
+            val retryableFailures = mutableListOf<PlayPurchaseRecord>()
+
             for (record in records) {
                 billingBackend.verifyPurchase(
                     purchaseToken = record.purchaseToken,
                     productId = record.productId,
                     basePlanId = record.basePlanId,
-                ).onSuccess { resp ->
-                    applyAuthoritativeStatus(resp, notifyEntitlement = true)
+                ).onSuccess { verifyResp ->
+                    anyVerifiedSuccess = true
+                    applyVerifyResponse(verifyResp)
                     if (_uiState.value.hasActivePremium) {
                         grantedPremium = true
-                    } else if (_uiState.value.subscriptionStatus == SubscriptionLifecycleStatus.PENDING) {
-                        sawPendingFromServer = true
+                    } else if (
+                        _uiState.value.subscriptionStatus == SubscriptionLifecycleStatus.PENDING ||
+                        _uiState.value.subscriptionStatus == SubscriptionLifecycleStatus.INCOMPLETE
+                    ) {
+                        sawPendingOrIncomplete = true
                     }
                 }.onFailure { error ->
                     lastError = error
+                    if ((error as? BillingBackendException)?.isTransientVerificationFailure == true) {
+                        retryableFailures += record
+                    }
                 }
             }
+
+            if (anyVerifiedSuccess) {
+                // Step 2: Fetch authoritative GET /api/v1/billing/status after verify.
+                billingBackend.fetchStatus()
+                    .onSuccess { statusResp ->
+                        applyStatusResponse(statusResp, forceNotifyEntitlement = false)
+                        grantedPremium = _uiState.value.hasActivePremium
+                        if (!grantedPremium && (
+                                _uiState.value.subscriptionStatus == SubscriptionLifecycleStatus.PENDING ||
+                                    _uiState.value.subscriptionStatus == SubscriptionLifecycleStatus.INCOMPLETE
+                                )
+                        ) {
+                            sawPendingOrIncomplete = true
+                        }
+                    }
+                    .onFailure {
+                        Log.w(BILLING_CTRL_TAG, "Post-verify status sync failed: ${it.javaClass.simpleName}")
+                    }
+
+                // Step 3: Refresh AI usage quota after billing verification.
+                onEntitlementUpdated()
+            }
+
+            pendingRetryPurchases = retryableFailures.toList()
 
             _uiState.update {
                 it.copy(
                     isVerifying = false,
+                    isRestoring = false,
+                    canRetryVerification = pendingRetryPurchases.isNotEmpty(),
                     feedback = when {
-                        grantedPremium -> BillingFeedback.PurchaseSuccess
-                        sawPendingFromServer -> BillingFeedback.PurchasePending
+                        grantedPremium -> if (isRestore) BillingFeedback.RestoreSuccess else BillingFeedback.PurchaseSuccess
+                        sawPendingOrIncomplete -> BillingFeedback.PurchasePending
                         lastError != null -> mapBackendError(lastError)
+                        isRestore -> BillingFeedback.RestoreNothingFound
                         else -> BillingFeedback.VerificationRejected
                     },
                 )
@@ -395,57 +581,60 @@ class BillingController(
             throw e
         } catch (e: Exception) {
             Log.w(BILLING_CTRL_TAG, "Unexpected verification error: ${e.javaClass.simpleName}")
-            _uiState.update { it.copy(isVerifying = false, feedback = BillingFeedback.VerificationRejected) }
+            pendingRetryPurchases = records
+            _uiState.update {
+                it.copy(
+                    isVerifying = false,
+                    isRestoring = false,
+                    canRetryVerification = pendingRetryPurchases.isNotEmpty(),
+                    feedback = BillingFeedback.VerificationRejected,
+                )
+            }
         }
     }
 
-    private fun applyAuthoritativeStatus(
-        response: PlayBillingStatusResponse,
-        notifyEntitlement: Boolean,
-    ) {
-        val rawStatus = response.status ?: response.subscriptionState
-        val status = SubscriptionLifecycleStatus.fromRaw(rawStatus)
-        val serverTierRaw = response.planTier.trim().uppercase(Locale.ROOT)
-        val serverTier = PlanTier.entries.firstOrNull { it.name == serverTierRaw } ?: PlanTier.FREE
-
-        // Enforce strict server entitlement rules; never keep stale Premium if server revokes/expires.
-        val resolvedTier = when {
-            status == SubscriptionLifecycleStatus.EXPIRED ||
-                status == SubscriptionLifecycleStatus.REVOKED ||
-                status == SubscriptionLifecycleStatus.ON_HOLD ||
-                status == SubscriptionLifecycleStatus.PAUSED ||
-                status == SubscriptionLifecycleStatus.PENDING -> {
-                // Preserve non-subscription legacy entitlements ONLY if server explicitly kept them.
-                if (serverTier == PlanTier.HOMEBUYER_KIT || serverTier == PlanTier.BUNDLE) serverTier else PlanTier.FREE
-            }
-            status == SubscriptionLifecycleStatus.CANCELED -> {
-                if (response.isPremium == true || serverTier == PlanTier.PREMIUM) {
-                    PlanTier.PREMIUM
-                } else {
-                    if (serverTier == PlanTier.HOMEBUYER_KIT || serverTier == PlanTier.BUNDLE) serverTier else PlanTier.FREE
-                }
-            }
-            status.grantsPremiumWhenActive -> PlanTier.PREMIUM
-            serverTier == PlanTier.HOMEBUYER_KIT || serverTier == PlanTier.BUNDLE -> serverTier
-            response.isPremium == true || serverTier == PlanTier.PREMIUM -> PlanTier.PREMIUM
-            else -> PlanTier.FREE
-        }
-
-        val previousTier = _uiState.value.activePlanTier
+    private fun applyVerifyResponse(response: PlayVerifyPurchaseResponse) {
+        val normalized = NormalizedSubscriptionState.fromVerifyResponse(response)
         _uiState.update {
             it.copy(
                 isLoadingStatus = false,
-                isAuthoritative = true,
-                subscriptionStatus = status,
-                activePlanTier = resolvedTier,
-                activeBasePlanId = response.basePlanId?.takeIf { id -> id.isNotBlank() }?.lowercase(Locale.ROOT),
-                autoRenewing = response.autoRenewing,
-                expiryTime = response.expiryTime,
-                aiDailyLimit = response.aiDailyLimit,
+                isAccountMappingRegistered = response.ok,
+                subscription = normalized,
+            )
+        }
+    }
+
+    private fun applyStatusResponse(
+        response: PlayBillingStatusResponse,
+        forceNotifyEntitlement: Boolean,
+    ) {
+        val previous = _uiState.value.subscription
+        val normalized = NormalizedSubscriptionState.fromStatusResponse(response)
+        val registered = response.ok && response.emailVerified
+
+        _uiState.update {
+            val nextFeedback = when {
+                !response.emailVerified -> BillingFeedback.EmailNotVerified
+                it.feedback is BillingFeedback.AccountRegistrationRequired ||
+                    it.feedback is BillingFeedback.ServiceUnavailable ||
+                    it.feedback is BillingFeedback.NetworkError ||
+                    it.feedback is BillingFeedback.Timeout ||
+                    it.feedback is BillingFeedback.GooglePlayApiError ||
+                    it.feedback is BillingFeedback.EmailNotVerified -> null
+                else -> it.feedback
+            }
+            it.copy(
+                isLoadingStatus = false,
+                isAccountMappingRegistered = registered,
+                subscription = normalized,
+                feedback = nextFeedback,
             )
         }
 
-        if (notifyEntitlement || resolvedTier != previousTier) {
+        val entitlementChanged = previous.hasPremium != normalized.hasPremium ||
+            previous.planTier != normalized.planTier ||
+            previous.dailyAiLimit != normalized.dailyAiLimit
+        if (forceNotifyEntitlement || entitlementChanged) {
             onEntitlementUpdated()
         }
     }
@@ -465,18 +654,21 @@ class BillingController(
 
     private fun mapBackendError(error: Throwable): BillingFeedback = when (error) {
         is BillingBackendException.BackendNotConfigured -> BillingFeedback.BackendNotConfigured
+        is BillingBackendException.BadRequest -> BillingFeedback.InvalidPurchase
+        is BillingBackendException.ObfuscatedAccountMismatch -> BillingFeedback.ObfuscatedAccountMismatch
         is BillingBackendException.TokenAlreadyOwnedByOtherAccount -> BillingFeedback.TokenOwnedByOtherAccount
         is BillingBackendException.Unauthorized -> BillingFeedback.Unauthorized
         is BillingBackendException.AppCheckFailed -> BillingFeedback.AppCheckFailed
         is BillingBackendException.EmailNotVerified -> BillingFeedback.EmailNotVerified
+        is BillingBackendException.GooglePlayApiError -> BillingFeedback.GooglePlayApiError
         is BillingBackendException.ServiceUnavailable -> BillingFeedback.ServiceUnavailable
-        is BillingBackendException.Timeout,
-        is BillingBackendException.NetworkError,
-        -> BillingFeedback.NetworkError
+        is BillingBackendException.Timeout -> BillingFeedback.Timeout
+        is BillingBackendException.NetworkError -> BillingFeedback.NetworkError
         else -> BillingFeedback.VerificationRejected
     }
 
     fun release() {
+        pendingRetryPurchases = emptyList()
         billingGateway.endConnection()
     }
 }

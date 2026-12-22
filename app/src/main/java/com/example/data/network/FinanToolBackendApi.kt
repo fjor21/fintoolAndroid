@@ -64,17 +64,42 @@ data class BackendHealthResponse(
 )
 
 @JsonClass(generateAdapter = true)
-data class AssistantUsageResponse(
+data class BackendEntitlementsDto(
+    val hasPremium: Boolean? = null,
+    val premium: Boolean? = null,
+    val aiDailyLimit: Int? = null,
+    val dailyAiLimit: Int? = null,
+    val assistant: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AssistantConsentStateDto(
+    val granted: Boolean? = null,
+    val version: String? = null,
+    val updatedAt: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AssistantUsageDetailsDto(
+    val dateKey: String = "",
     val planTier: String = "FREE",
-    val usedToday: Int = 0,
     val dailyLimit: Int = 5,
+    val usedToday: Int = 0,
+    val reservedToday: Int = 0,
     val remainingToday: Int = 0,
-    val resetsAtUtc: String = "",
-    val cooldownSeconds: Int = 0,
-    val aiEnabled: Boolean = false,
-    val consentGranted: Boolean? = null,
-    val consentVersion: String? = null,
-    val emailVerified: Boolean? = null,
+    val resetAt: String = "",
+)
+
+/** Real Sprint 4C.1 contract for `GET /api/v1/assistant/usage`. */
+@JsonClass(generateAdapter = true)
+data class AssistantUsageResponse(
+    val ok: Boolean = false,
+    val uid: String = "",
+    val assistantEnabled: Boolean = false,
+    val planTier: String = "FREE",
+    val entitlements: BackendEntitlementsDto? = null,
+    val consent: AssistantConsentStateDto? = null,
+    val usage: AssistantUsageDetailsDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -154,9 +179,11 @@ data class AssistantChatRequest(
 data class AssistantQuotaDto(
     val planTier: String? = null,
     val usedToday: Int? = null,
+    val reservedToday: Int? = null,
     val dailyLimit: Int? = null,
     val remainingToday: Int? = null,
     val resetsAtUtc: String? = null,
+    val resetAt: String? = null,
     val cooldownSeconds: Int? = null,
     val aiEnabled: Boolean? = null,
 )
@@ -178,7 +205,7 @@ data class AssistantApiErrorBody(
     val retryAfterSeconds: Int? = null,
 )
 
-// --- Google Play Billing DTOs (Sprint 4B-2) ---
+// --- Google Play Billing DTOs (Sprint 4C.1 / 4C.2 exact backend contract) ---
 
 @JsonClass(generateAdapter = true)
 data class PlayVerifyPurchaseRequest(
@@ -188,27 +215,66 @@ data class PlayVerifyPurchaseRequest(
 )
 
 /**
- * Authoritative billing status returned by:
- * - `POST /api/v1/billing/google-play/verify`
- * - `GET  /api/v1/billing/status`
- *
- * Fields are optional/defaulted to tolerate minor backend evolution while keeping server truth authoritative.
- * Never store or treat client booleans as authority over this response.
+ * Nested `googlePlaySubscription` object returned by verify and (optionally, nullable) by status.
+ * Dates are ISO-8601 strings; `lastNotificationType` uses String? so Moshi accepts both numeric and textual codes.
  */
 @JsonClass(generateAdapter = true)
-data class PlayBillingStatusResponse(
-    val planTier: String = "FREE",
-    val isPremium: Boolean? = null,
-    val status: String? = null,
-    val subscriptionState: String? = null,
+data class GooglePlaySubscriptionDto(
+    val provider: String? = null,
+    val packageName: String? = null,
     val productId: String? = null,
     val basePlanId: String? = null,
-    val autoRenewing: Boolean? = null,
+    val status: String? = null,
+    val googlePlayState: String? = null,
+    val active: Boolean? = null,
+    val autoRenewEnabled: Boolean? = null,
+    val cancelAtPeriodEnd: Boolean? = null,
+    val acknowledgementState: String? = null,
+    val startTime: String? = null,
     val expiryTime: String? = null,
-    val expiryTimeMillis: Long? = null,
-    val acknowledged: Boolean? = null,
-    val aiDailyLimit: Int? = null,
-    val environment: String? = null,
+    val currentPeriodEnd: String? = null,
+    val latestOrderId: String? = null,
+    val purchaseTokenHash: String? = null,
+    val isTestPurchase: Boolean? = null,
+    val lastVerifiedAt: String? = null,
+    val lastNotificationType: String? = null,
+    val lastEventTimeMillis: Long? = null,
+)
+
+/** Dedicated DTO for `POST /api/v1/billing/google-play/verify`. */
+@JsonClass(generateAdapter = true)
+data class PlayVerifyPurchaseResponse(
+    val ok: Boolean = false,
+    val uid: String = "",
+    val entitled: Boolean = false,
+    val acknowledged: Boolean = false,
+    val plan: String = "free",
+    val planTier: String = "FREE",
+    val dailyAiLimit: Int = 5,
+    val subscriptionStatus: String = "free",
+    val cancelAtPeriodEnd: Boolean = false,
+    val currentPeriodEnd: String? = null,
+    val entitlements: BackendEntitlementsDto? = null,
+    val googlePlaySubscription: GooglePlaySubscriptionDto? = null,
+    val source: String = "",
+)
+
+/** Dedicated DTO for `GET /api/v1/billing/status` (`googlePlaySubscription` may be null). */
+@JsonClass(generateAdapter = true)
+data class PlayBillingStatusResponse(
+    val ok: Boolean = false,
+    val uid: String = "",
+    val emailVerified: Boolean = false,
+    val plan: String = "free",
+    val planTier: String = "FREE",
+    val dailyAiLimit: Int = 5,
+    val hasPremium: Boolean = false,
+    val subscriptionStatus: String = "free",
+    val cancelAtPeriodEnd: Boolean = false,
+    val currentPeriodEnd: String? = null,
+    val entitlements: BackendEntitlementsDto? = null,
+    val googlePlaySubscription: GooglePlaySubscriptionDto? = null,
+    val source: String = "",
 )
 
 // --- Retrofit Contract ---
@@ -245,7 +311,7 @@ interface FinanToolBackendApi {
         @Header(HEADER_AUTHORIZATION) bearerToken: String,
         @Header(HEADER_APP_CHECK) appCheckToken: String? = null,
         @Body request: PlayVerifyPurchaseRequest,
-    ): Response<PlayBillingStatusResponse>
+    ): Response<PlayVerifyPurchaseResponse>
 
     @GET("api/v1/billing/status")
     suspend fun getBillingStatus(

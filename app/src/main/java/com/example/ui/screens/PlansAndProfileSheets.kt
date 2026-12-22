@@ -73,6 +73,7 @@ fun PlansBottomSheet(
     onSelectBasePlan: (String) -> Unit,
     onSubscribeClicked: () -> Unit,
     onRestorePurchases: () -> Unit,
+    onRetryPendingVerification: () -> Unit,
     onRefreshBilling: () -> Unit,
     onDismissFeedback: () -> Unit,
     onDismiss: () -> Unit,
@@ -84,7 +85,8 @@ fun PlansBottomSheet(
 
     val effectiveTier = if (billingState.isAuthoritative) billingState.activePlanTier else profileTier
     val isLegacyTier = effectiveTier == PlanTier.HOMEBUYER_KIT || effectiveTier == PlanTier.BUNDLE
-    val isPremiumEffective = effectiveTier == PlanTier.PREMIUM || effectiveTier == PlanTier.BUNDLE
+    // Premium entitlement is decided strictly by authoritative backend `entitled` / `hasPremium`.
+    val isPremiumEffective = billingState.hasActivePremium
     val aiQuotaDisplay = billingState.aiDailyLimit ?: if (isPremiumEffective) {
         com.example.data.billing.BillingCatalog.AI_DAILY_LIMIT_PREMIUM
     } else {
@@ -97,6 +99,7 @@ fun PlansBottomSheet(
         com.example.data.billing.SubscriptionLifecycleStatus.CANCELED ->
             if (isPremiumEffective) strings.billingStatusCanceled else strings.billingStatusExpired
         com.example.data.billing.SubscriptionLifecycleStatus.PENDING -> strings.billingStatusPending
+        com.example.data.billing.SubscriptionLifecycleStatus.INCOMPLETE -> strings.billingStatusIncomplete
         com.example.data.billing.SubscriptionLifecycleStatus.ON_HOLD -> strings.billingStatusOnHold
         com.example.data.billing.SubscriptionLifecycleStatus.PAUSED -> strings.billingStatusPaused
         com.example.data.billing.SubscriptionLifecycleStatus.EXPIRED -> strings.billingStatusExpired
@@ -142,12 +145,14 @@ fun PlansBottomSheet(
                             text = statusText,
                             containerColor = when {
                                 isPremiumEffective -> Emerald500
-                                billingState.subscriptionStatus == com.example.data.billing.SubscriptionLifecycleStatus.PENDING -> AmberContainer
+                                billingState.subscriptionStatus == com.example.data.billing.SubscriptionLifecycleStatus.PENDING ||
+                                    billingState.subscriptionStatus == com.example.data.billing.SubscriptionLifecycleStatus.INCOMPLETE -> AmberContainer
                                 else -> MaterialTheme.colorScheme.surfaceVariant
                             },
                             contentColor = when {
                                 isPremiumEffective -> Navy900
-                                billingState.subscriptionStatus == com.example.data.billing.SubscriptionLifecycleStatus.PENDING -> Amber700
+                                billingState.subscriptionStatus == com.example.data.billing.SubscriptionLifecycleStatus.PENDING ||
+                                    billingState.subscriptionStatus == com.example.data.billing.SubscriptionLifecycleStatus.INCOMPLETE -> Amber700
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
@@ -162,6 +167,13 @@ fun PlansBottomSheet(
                             text = strings.billingExpiryLabel(expiry),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isPremiumEffective) PureWhite.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (isPremiumEffective && billingState.cancelAtPeriodEnd) {
+                        Text(
+                            text = strings.billingCancelAtPeriodEndNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Emerald500,
                         )
                     }
                     if (isLegacyTier) {
@@ -202,12 +214,17 @@ fun PlansBottomSheet(
                     com.example.ui.BillingFeedback.PlayUnavailable -> strings.billingFbPlayUnavailable
                     com.example.ui.BillingFeedback.ProductUnavailable -> strings.billingFbProductUnavailable
                     com.example.ui.BillingFeedback.AlreadyOwned -> strings.billingFbAlreadyOwned
+                    com.example.ui.BillingFeedback.InvalidPurchase -> strings.billingFbInvalidPurchase
+                    com.example.ui.BillingFeedback.ObfuscatedAccountMismatch -> strings.billingFbAccountMismatch
                     com.example.ui.BillingFeedback.TokenOwnedByOtherAccount -> strings.billingFbTokenOtherAccount
                     com.example.ui.BillingFeedback.Unauthorized -> strings.billingFbUnauthorized
                     com.example.ui.BillingFeedback.AppCheckFailed -> strings.billingFbAppCheck
                     com.example.ui.BillingFeedback.EmailNotVerified -> strings.billingFbEmailUnverified
+                    com.example.ui.BillingFeedback.GooglePlayApiError -> strings.billingFbGooglePlayApiError
+                    com.example.ui.BillingFeedback.Timeout -> strings.billingFbTimeout
                     com.example.ui.BillingFeedback.NetworkError -> strings.billingFbNetwork
                     com.example.ui.BillingFeedback.ServiceUnavailable -> strings.billingFbServiceUnavailable
+                    com.example.ui.BillingFeedback.AccountRegistrationRequired -> strings.billingFbAccountRegistrationRequired
                     com.example.ui.BillingFeedback.VerificationRejected -> strings.billingFbRejected
                 }
                 Surface(
@@ -285,14 +302,9 @@ fun PlansBottomSheet(
                 }
             }
 
-            val canPurchase = billingState.isBackendConfigured &&
-                billingState.selectedOffer != null &&
-                !billingState.isBusy &&
-                !billingState.isCurrentSelectionActive
-
             Button(
                 onClick = onSubscribeClicked,
-                enabled = canPurchase,
+                enabled = billingState.canStartPurchase,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("billing_subscribe_button"),
             ) {
@@ -304,6 +316,21 @@ fun PlansBottomSheet(
                     },
                     style = MaterialTheme.typography.labelLarge,
                 )
+            }
+
+            if (billingState.canRetryVerification) {
+                Button(
+                    onClick = onRetryPendingVerification,
+                    enabled = !billingState.isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Emerald600,
+                        contentColor = PureWhite,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("billing_retry_verify_button"),
+                ) {
+                    Text(strings.billingRetryVerifyCta, style = MaterialTheme.typography.labelLarge)
+                }
             }
 
             Row(

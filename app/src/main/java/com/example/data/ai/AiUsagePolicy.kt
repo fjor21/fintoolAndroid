@@ -75,6 +75,7 @@ object AiUsagePolicy {
 data class AiUsageSnapshot(
     val usedToday: Int,
     val dailyLimit: Int,
+    val reservedToday: Int = 0,
     val lastRequestAtMillis: Long = 0L,
     val dateKeyUtc: String = AiUsagePolicy.currentUtcDateKey(),
     val planTier: String = PlanTier.FREE.name,
@@ -86,7 +87,7 @@ data class AiUsageSnapshot(
     val isLoading: Boolean = false,
 ) {
     val remainingToday: Int
-        get() = (remainingTodayOverride ?: (dailyLimit - usedToday)).coerceAtLeast(0)
+        get() = (remainingTodayOverride ?: (dailyLimit - usedToday - reservedToday)).coerceAtLeast(0)
 
     val isLimitReached: Boolean
         get() = isAuthoritative && remainingToday <= 0
@@ -109,17 +110,24 @@ data class AiUsageSnapshot(
         fun loading(previous: AiUsageSnapshot): AiUsageSnapshot = previous.copy(isLoading = true)
 
         fun fromServer(response: AssistantUsageResponse): AiUsageSnapshot {
-            val safeLimit = response.dailyLimit.coerceAtLeast(0)
-            val safeUsed = response.usedToday.coerceAtLeast(0)
-            val safeRemaining = response.remainingToday.coerceAtLeast(0)
+            val usage = response.usage
+            val safeLimit = (usage?.dailyLimit ?: 0).coerceAtLeast(0)
+            val safeUsed = (usage?.usedToday ?: 0).coerceAtLeast(0)
+            val safeReserved = (usage?.reservedToday ?: 0).coerceAtLeast(0)
+            val safeRemaining = (usage?.remainingToday ?: (safeLimit - safeUsed - safeReserved)).coerceAtLeast(0)
+            val resolvedTier = (usage?.planTier?.takeIf { it.isNotBlank() } ?: response.planTier)
+                .ifBlank { PlanTier.FREE.name }
+                .uppercase(Locale.ROOT)
             return AiUsageSnapshot(
                 usedToday = safeUsed,
                 dailyLimit = safeLimit,
-                planTier = response.planTier.ifBlank { PlanTier.FREE.name }.uppercase(Locale.ROOT),
+                reservedToday = safeReserved,
+                dateKeyUtc = usage?.dateKey?.takeIf { it.isNotBlank() } ?: AiUsagePolicy.currentUtcDateKey(),
+                planTier = resolvedTier,
                 remainingTodayOverride = safeRemaining,
-                resetsAtUtc = response.resetsAtUtc,
-                cooldownSeconds = response.cooldownSeconds.coerceAtLeast(0),
-                aiEnabled = response.aiEnabled,
+                resetsAtUtc = usage?.resetAt.orEmpty(),
+                cooldownSeconds = 0,
+                aiEnabled = response.assistantEnabled,
                 isAuthoritative = true,
                 isLoading = false,
             )
@@ -128,13 +136,15 @@ data class AiUsageSnapshot(
         fun fromQuotaDto(quota: AssistantQuotaDto, previous: AiUsageSnapshot): AiUsageSnapshot {
             val limit = (quota.dailyLimit ?: previous.dailyLimit).coerceAtLeast(0)
             val used = (quota.usedToday ?: previous.usedToday).coerceAtLeast(0)
-            val remaining = (quota.remainingToday ?: (limit - used)).coerceAtLeast(0)
+            val reserved = (quota.reservedToday ?: previous.reservedToday).coerceAtLeast(0)
+            val remaining = (quota.remainingToday ?: (limit - used - reserved)).coerceAtLeast(0)
             return previous.copy(
                 planTier = quota.planTier?.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT) ?: previous.planTier,
                 usedToday = used,
                 dailyLimit = limit,
+                reservedToday = reserved,
                 remainingTodayOverride = remaining,
-                resetsAtUtc = quota.resetsAtUtc ?: previous.resetsAtUtc,
+                resetsAtUtc = quota.resetAt ?: quota.resetsAtUtc ?: previous.resetsAtUtc,
                 cooldownSeconds = (quota.cooldownSeconds ?: 0).coerceAtLeast(0),
                 aiEnabled = quota.aiEnabled ?: previous.aiEnabled,
                 isAuthoritative = true,

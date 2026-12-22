@@ -1,12 +1,14 @@
 package com.example
 
 import android.app.Activity
+import com.example.data.ai.AiUsageSnapshot
 import com.example.data.billing.BillingBackendClient
 import com.example.data.billing.BillingBackendException
 import com.example.data.billing.BillingCatalog
 import com.example.data.billing.BillingRepository
+import com.example.data.billing.IsoDateTimeParser
+import com.example.data.billing.NormalizedSubscriptionState
 import com.example.data.billing.PlayBillingErrorCode
-import com.example.data.billing.PlayBillingException
 import com.example.data.billing.PlayBillingGateway
 import com.example.data.billing.PlayProductOffer
 import com.example.data.billing.PlayPurchaseRecord
@@ -14,19 +16,23 @@ import com.example.data.billing.PlayPurchaseState
 import com.example.data.billing.PlayPurchaseUpdate
 import com.example.data.billing.SubscriptionLifecycleStatus
 import com.example.data.billing.hashObfuscatedAccountId
+import com.example.data.firebase.AiAssistantRepository
 import com.example.data.firebase.AuthTokenProvider
 import com.example.data.model.PlanTier
 import com.example.data.network.BackendApiFactory
+import com.example.data.network.BackendEntitlementsDto
+import com.example.data.network.GooglePlaySubscriptionDto
 import com.example.data.network.HEADER_APP_CHECK
 import com.example.data.network.HEADER_AUTHORIZATION
 import com.example.data.network.PlayBillingStatusResponse
+import com.example.data.network.PlayVerifyPurchaseResponse
 import com.example.ui.BillingController
 import com.example.ui.BillingFeedback
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -35,6 +41,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -42,6 +50,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,7 +71,7 @@ class Sprint4BBillingTest {
         server.shutdown()
     }
 
-    // --- Test Fakes ---
+    // --- Test Fakes & Builders ---
 
     private class FakeTokenProvider(
         private val idToken: String? = "firebase-id-v1",
@@ -116,6 +125,7 @@ class Sprint4BBillingTest {
         private val _updates = MutableSharedFlow<PlayPurchaseUpdate>(extraBufferCapacity = 8)
         override val purchaseUpdates: SharedFlow<PlayPurchaseUpdate> = _updates.asSharedFlow()
 
+        var launchCallCount = 0
         var lastLaunchedOffer: PlayProductOffer? = null
         var lastLaunchedUid: String? = null
         var endConnectionCalls = 0
@@ -127,6 +137,7 @@ class Sprint4BBillingTest {
             offer: PlayProductOffer,
             firebaseUid: String,
         ): Result<Unit> {
+            launchCallCount++
             lastLaunchedOffer = offer
             lastLaunchedUid = firebaseUid
             return launchResult
@@ -143,41 +154,139 @@ class Sprint4BBillingTest {
         }
     }
 
-    private class FakeBillingBackendClient(
-        override val isConfigured: Boolean = true,
-        var statusResult: Result<PlayBillingStatusResponse> = Result.success(
-            PlayBillingStatusResponse(planTier = "FREE", isPremium = false, status = "FREE", aiDailyLimit = 5)
+    private fun sampleFreeStatus(emailVerified: Boolean = true) = PlayBillingStatusResponse(
+        ok = true,
+        uid = "uid-test",
+        emailVerified = emailVerified,
+        plan = "FREE",
+        planTier = "FREE",
+        dailyAiLimit = 5,
+        hasPremium = false,
+        subscriptionStatus = "none",
+        cancelAtPeriodEnd = false,
+        currentPeriodEnd = null,
+        entitlements = BackendEntitlementsDto(hasPremium = false, dailyAiLimit = 5),
+        googlePlaySubscription = null,
+        source = "firestore",
+    )
+
+    private fun sampleActiveVerify(
+        basePlanId: String = BillingCatalog.BASE_PLAN_ANNUAL,
+        status: String = "active",
+        googlePlayState: String = "SUBSCRIPTION_STATE_ACTIVE",
+        entitled: Boolean = true,
+        cancelAtPeriodEnd: Boolean = false,
+        autoRenewEnabled: Boolean = true,
+        expiryIso: String = "2027-12-22T00:00:00Z",
+        isTestPurchase: Boolean = false,
+    ) = PlayVerifyPurchaseResponse(
+        ok = true,
+        uid = "uid-test",
+        entitled = entitled,
+        acknowledged = true,
+        plan = if (entitled) "PREMIUM" else "FREE",
+        planTier = if (entitled) "PREMIUM" else "FREE",
+        dailyAiLimit = if (entitled) 50 else 5,
+        subscriptionStatus = status,
+        cancelAtPeriodEnd = cancelAtPeriodEnd,
+        currentPeriodEnd = expiryIso,
+        entitlements = BackendEntitlementsDto(hasPremium = entitled, dailyAiLimit = if (entitled) 50 else 5),
+        googlePlaySubscription = GooglePlaySubscriptionDto(
+            provider = "google_play",
+            packageName = "com.aistudio.finantool.kxrvpm",
+            productId = BillingCatalog.PRODUCT_ID_PREMIUM,
+            basePlanId = basePlanId,
+            status = status,
+            googlePlayState = googlePlayState,
+            active = entitled,
+            autoRenewEnabled = autoRenewEnabled,
+            cancelAtPeriodEnd = cancelAtPeriodEnd,
+            acknowledgementState = "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+            startTime = "2026-12-22T00:00:00Z",
+            expiryTime = expiryIso,
+            currentPeriodEnd = expiryIso,
+            latestOrderId = "GPA.3300-1111-2222-33333",
+            purchaseTokenHash = "a".repeat(64),
+            isTestPurchase = isTestPurchase,
+            lastVerifiedAt = "2026-12-22T00:01:00Z",
+            lastNotificationType = null,
+            lastEventTimeMillis = null,
         ),
-        var verifyHandler: suspend (String, String, String) -> Result<PlayBillingStatusResponse> = { _, productId, basePlanId ->
-            Result.success(
-                PlayBillingStatusResponse(
-                    planTier = "PREMIUM",
-                    isPremium = true,
-                    status = "ACTIVE",
-                    productId = productId,
-                    basePlanId = basePlanId,
-                    autoRenewing = true,
-                    expiryTime = "2027-01-22T00:00:00Z",
-                    acknowledged = true,
-                    aiDailyLimit = 50,
-                )
-            )
+        source = "google_play_verify",
+    )
+
+    private fun sampleActiveStatus(
+        basePlanId: String = BillingCatalog.BASE_PLAN_ANNUAL,
+        status: String = "active",
+        googlePlayState: String = "SUBSCRIPTION_STATE_ACTIVE",
+        hasPremium: Boolean = true,
+        cancelAtPeriodEnd: Boolean = false,
+        autoRenewEnabled: Boolean = true,
+        expiryIso: String = "2027-12-22T00:00:00Z",
+        emailVerified: Boolean = true,
+    ) = PlayBillingStatusResponse(
+        ok = true,
+        uid = "uid-test",
+        emailVerified = emailVerified,
+        plan = if (hasPremium) "PREMIUM" else "FREE",
+        planTier = if (hasPremium) "PREMIUM" else "FREE",
+        dailyAiLimit = if (hasPremium) 50 else 5,
+        hasPremium = hasPremium,
+        subscriptionStatus = status,
+        cancelAtPeriodEnd = cancelAtPeriodEnd,
+        currentPeriodEnd = expiryIso,
+        entitlements = BackendEntitlementsDto(hasPremium = hasPremium, dailyAiLimit = if (hasPremium) 50 else 5),
+        googlePlaySubscription = GooglePlaySubscriptionDto(
+            provider = "google_play",
+            packageName = "com.aistudio.finantool.kxrvpm",
+            productId = BillingCatalog.PRODUCT_ID_PREMIUM,
+            basePlanId = basePlanId,
+            status = status,
+            googlePlayState = googlePlayState,
+            active = hasPremium,
+            autoRenewEnabled = autoRenewEnabled,
+            cancelAtPeriodEnd = cancelAtPeriodEnd,
+            acknowledgementState = "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+            startTime = "2026-12-22T00:00:00Z",
+            expiryTime = expiryIso,
+            currentPeriodEnd = expiryIso,
+            latestOrderId = "GPA.3300-1111-2222-33333",
+            purchaseTokenHash = "a".repeat(64),
+            isTestPurchase = false,
+            lastVerifiedAt = "2026-12-22T00:01:00Z",
+            lastNotificationType = "SUBSCRIPTION_RENEWED",
+            lastEventTimeMillis = 1797897660000L,
+        ),
+        source = "google_play_firestore",
+    )
+
+    private inner class FakeBillingBackendClient(
+        override val isConfigured: Boolean = true,
+        var emailVerified: Boolean = true,
+        var statusHandler: suspend () -> Result<PlayBillingStatusResponse> = { Result.success(sampleFreeStatus()) },
+        var verifyHandler: suspend (String, String, String) -> Result<PlayVerifyPurchaseResponse> = { _, _, basePlanId ->
+            Result.success(sampleActiveVerify(basePlanId = basePlanId))
         },
     ) : BillingBackendClient {
         val verifyCalls = mutableListOf<Triple<String, String, String>>()
+        val callSequence = mutableListOf<String>()
         var statusCallCount = 0
+
+        override fun isEmailVerified(): Boolean = emailVerified
 
         override suspend fun fetchStatus(): Result<PlayBillingStatusResponse> {
             statusCallCount++
-            return statusResult
+            callSequence += "status"
+            return statusHandler()
         }
 
         override suspend fun verifyPurchase(
             purchaseToken: String,
             productId: String,
             basePlanId: String,
-        ): Result<PlayBillingStatusResponse> {
+        ): Result<PlayVerifyPurchaseResponse> {
             verifyCalls.add(Triple(purchaseToken, productId, basePlanId))
+            callSequence += "verify"
             return verifyHandler(purchaseToken, productId, basePlanId)
         }
     }
@@ -198,39 +307,73 @@ class Sprint4BBillingTest {
         )
     }
 
+    private fun buildAiRepo(tokenProvider: FakeTokenProvider = FakeTokenProvider()): AiAssistantRepository {
+        val api = BackendApiFactory.createForTesting(baseUrl = server.url("/").toString())
+        return AiAssistantRepository(api = api, tokenProvider = tokenProvider, configured = true)
+    }
+
     private fun buildController(
         uid: String = "user-alice",
         gateway: FakePlayBillingGateway = FakePlayBillingGateway(),
         backend: FakeBillingBackendClient = FakeBillingBackendClient(),
         onEntitlementUpdated: () -> Unit = {},
-        scope: kotlinx.coroutines.CoroutineScope,
+        autoRegisterOnInit: Boolean = true,
+        scope: CoroutineScope,
     ): BillingController = BillingController(
         firebaseUid = uid,
         billingGateway = gateway,
         billingBackend = backend,
         scope = scope,
         onEntitlementUpdated = onEntitlementUpdated,
+        autoRegisterOnInit = autoRegisterOnInit,
     )
 
     // =========================================================================
-    // REPOSITORY + MOCKWEBSERVER TESTS
+    // 1. EXACT DESERIALIZATION: POST /api/v1/billing/google-play/verify
     // =========================================================================
 
     @Test
-    fun repository_verifyPurchase_sendsExactContractAndHeaders() = runTest {
+    fun t01_verifyPurchase_deserializesExactSprint4C1Contract() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """
                 {
-                  "planTier": "PREMIUM",
-                  "isPremium": true,
-                  "status": "ACTIVE",
-                  "productId": "finantool_premium",
-                  "basePlanId": "annual",
-                  "autoRenewing": true,
-                  "expiryTime": "2027-12-22T00:00:00Z",
+                  "ok": true,
+                  "uid": "uid-alice-001",
+                  "entitled": true,
                   "acknowledged": true,
-                  "aiDailyLimit": 50
+                  "plan": "PREMIUM",
+                  "planTier": "PREMIUM",
+                  "dailyAiLimit": 50,
+                  "subscriptionStatus": "active",
+                  "cancelAtPeriodEnd": false,
+                  "currentPeriodEnd": "2027-12-22T12:34:56.000Z",
+                  "entitlements": {
+                    "hasPremium": true,
+                    "dailyAiLimit": 50
+                  },
+                  "googlePlaySubscription": {
+                    "provider": "google_play",
+                    "packageName": "com.aistudio.finantool.kxrvpm",
+                    "productId": "finantool_premium",
+                    "basePlanId": "annual",
+                    "status": "active",
+                    "googlePlayState": "SUBSCRIPTION_STATE_ACTIVE",
+                    "active": true,
+                    "autoRenewEnabled": true,
+                    "cancelAtPeriodEnd": false,
+                    "acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+                    "startTime": "2026-12-22T12:34:56.000Z",
+                    "expiryTime": "2027-12-22T12:34:56.000Z",
+                    "currentPeriodEnd": "2027-12-22T12:34:56.000Z",
+                    "latestOrderId": "GPA.3388-0001-0002-00003",
+                    "purchaseTokenHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    "isTestPurchase": true,
+                    "lastVerifiedAt": "2026-12-22T12:35:00.000Z",
+                    "lastNotificationType": "SUBSCRIPTION_PURCHASED",
+                    "lastEventTimeMillis": 1797942900000
+                  },
+                  "source": "google_play_verify"
                 }
                 """.trimIndent()
             )
@@ -239,12 +382,47 @@ class Sprint4BBillingTest {
         val repo = buildRepo()
         val result = repo.verifyPurchase("tok_secret_123", "finantool_premium", "annual")
         assertTrue(result.isSuccess)
+
         val resp = result.getOrThrow()
+        assertTrue(resp.ok)
+        assertEquals("uid-alice-001", resp.uid)
+        assertTrue(resp.entitled)
+        assertTrue(resp.acknowledged)
+        assertEquals("PREMIUM", resp.plan)
         assertEquals("PREMIUM", resp.planTier)
-        assertEquals(true, resp.isPremium)
-        assertEquals("ACTIVE", resp.status)
-        assertEquals("annual", resp.basePlanId)
-        assertEquals(50, resp.aiDailyLimit)
+        assertEquals(50, resp.dailyAiLimit)
+        assertEquals("active", resp.subscriptionStatus)
+        assertFalse(resp.cancelAtPeriodEnd)
+        assertEquals("2027-12-22T12:34:56.000Z", resp.currentPeriodEnd)
+        assertEquals(true, resp.entitlements?.hasPremium)
+        assertEquals("google_play_verify", resp.source)
+
+        val gp = resp.googlePlaySubscription
+        assertNotNull(gp)
+        assertEquals("google_play", gp!!.provider)
+        assertEquals("com.aistudio.finantool.kxrvpm", gp.packageName)
+        assertEquals("finantool_premium", gp.productId)
+        assertEquals("annual", gp.basePlanId)
+        assertEquals("active", gp.status)
+        assertEquals("SUBSCRIPTION_STATE_ACTIVE", gp.googlePlayState)
+        assertEquals(true, gp.active)
+        assertEquals(true, gp.autoRenewEnabled)
+        assertEquals(false, gp.cancelAtPeriodEnd)
+        assertEquals("ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED", gp.acknowledgementState)
+        assertEquals("2026-12-22T12:34:56.000Z", gp.startTime)
+        assertEquals("2027-12-22T12:34:56.000Z", gp.expiryTime)
+        assertEquals("GPA.3388-0001-0002-00003", gp.latestOrderId)
+        assertEquals(true, gp.isTestPurchase)
+        assertEquals("SUBSCRIPTION_PURCHASED", gp.lastNotificationType)
+        assertEquals(1797942900000L, gp.lastEventTimeMillis)
+
+        val normalized = NormalizedSubscriptionState.fromVerifyResponse(resp)
+        assertTrue(normalized.hasPremium)
+        assertEquals(PlanTier.PREMIUM, normalized.planTier)
+        assertEquals(SubscriptionLifecycleStatus.ACTIVE, normalized.subscriptionStatus)
+        assertEquals("annual", normalized.basePlanId)
+        assertTrue(normalized.acknowledged)
+        assertTrue(normalized.isTestPurchase)
 
         val req = server.takeRequest()
         assertEquals("POST", req.method)
@@ -257,155 +435,249 @@ class Sprint4BBillingTest {
         assertTrue(body.contains("\"basePlanId\":\"annual\""))
     }
 
+    // =========================================================================
+    // 2. DESERIALIZATION: GET /api/v1/billing/status WITH googlePlaySubscription = null
+    // =========================================================================
+
     @Test
-    fun repository_http401_refreshesTokenOnceAndRetries() = runTest {
-        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":"TOKEN_EXPIRED"}"""))
+    fun t02_billingStatus_deserializesSafelyWhenGooglePlaySubscriptionIsNull() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
-                """{"planTier":"FREE","isPremium":false,"status":"FREE","aiDailyLimit":5}"""
+                """
+                {
+                  "ok": true,
+                  "uid": "uid-free-001",
+                  "emailVerified": true,
+                  "plan": "FREE",
+                  "planTier": "FREE",
+                  "dailyAiLimit": 5,
+                  "hasPremium": false,
+                  "subscriptionStatus": "none",
+                  "cancelAtPeriodEnd": false,
+                  "currentPeriodEnd": null,
+                  "entitlements": {
+                    "hasPremium": false,
+                    "dailyAiLimit": 5
+                  },
+                  "googlePlaySubscription": null,
+                  "source": "firestore"
+                }
+                """.trimIndent()
             )
         )
 
-        val tokens = FakeTokenProvider()
-        val repo = buildRepo(tokenProvider = tokens)
-        val result = repo.fetchStatus()
-        assertTrue(result.isSuccess)
-        assertEquals(1, tokens.forcedIdRefreshCount)
-        assertEquals(2, server.requestCount)
-        server.takeRequest()
-        val retryReq = server.takeRequest()
-        assertEquals("Bearer firebase-id-v2", retryReq.getHeader(HEADER_AUTHORIZATION))
-        assertEquals("appcheck-v2", retryReq.getHeader(HEADER_APP_CHECK))
+        val repo = buildRepo()
+        val resp = repo.fetchStatus().getOrThrow()
+        assertTrue(resp.ok)
+        assertEquals("uid-free-001", resp.uid)
+        assertTrue(resp.emailVerified)
+        assertFalse(resp.hasPremium)
+        assertNull(resp.googlePlaySubscription)
+        assertNull(resp.currentPeriodEnd)
+
+        val normalized = NormalizedSubscriptionState.fromStatusResponse(resp)
+        assertFalse(normalized.hasPremium)
+        assertEquals(PlanTier.FREE, normalized.planTier)
+        assertEquals(SubscriptionLifecycleStatus.FREE, normalized.subscriptionStatus)
+        assertNull(normalized.basePlanId)
+        assertNull(normalized.expiryTime)
+        assertNull(normalized.expiryEpochMillis)
+        assertEquals(5, normalized.dailyAiLimit)
+        assertTrue(normalized.isAuthoritative)
     }
 
+    // =========================================================================
+    // 3. DESERIALIZATION: GET /api/v1/billing/status WITH ACTIVE googlePlaySubscription
+    // =========================================================================
+
     @Test
-    fun repository_maps400_401_403_409_503_andTimeout() = runTest {
-        val repo = buildRepo(readTimeoutSeconds = 1L)
-
-        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"code":"INVALID_TOKEN"}"""))
-        assertTrue(repo.verifyPurchase("bad", "finantool_premium", "monthly").exceptionOrNull() is BillingBackendException.BadRequest)
-
-        server.enqueue(MockResponse().setResponseCode(401))
-        server.enqueue(MockResponse().setResponseCode(401))
-        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.Unauthorized)
-
-        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"APP_CHECK_FAILED"}"""))
-        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.AppCheckFailed)
-
-        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"EMAIL_NOT_VERIFIED"}"""))
-        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.EmailNotVerified)
-
-        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"code":"TOKEN_ALREADY_LINKED"}"""))
-        assertTrue(
-            repo.verifyPurchase("tok_taken", "finantool_premium", "monthly").exceptionOrNull()
-                is BillingBackendException.TokenAlreadyOwnedByOtherAccount
-        )
-
-        server.enqueue(MockResponse().setResponseCode(503).setBody("""{"code":"PLAY_API_UNAVAILABLE"}"""))
-        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.ServiceUnavailable)
-
+    fun t03_billingStatus_deserializesWithActiveGooglePlaySubscription() = runTest {
         server.enqueue(
-            MockResponse().setResponseCode(200).setBodyDelay(2, TimeUnit.SECONDS).setBody("""{"planTier":"FREE"}""")
-        )
-        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.Timeout)
-    }
-
-    @Test
-    fun repository_unconfigured_sendsZeroRequests() = runTest {
-        val repo = buildRepo(configured = false)
-        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.BackendNotConfigured)
-        assertTrue(
-            repo.verifyPurchase("tok", "finantool_premium", "monthly").exceptionOrNull()
-                is BillingBackendException.BackendNotConfigured
-        )
-        assertEquals(0, server.requestCount)
-    }
-
-    @Test
-    fun obfuscatedAccountId_isNonReversibleSha256AndUniquePerUid() {
-        val hashAlice = hashObfuscatedAccountId("uid-alice-123")
-        val hashBob = hashObfuscatedAccountId("uid-bob-456")
-        assertEquals(64, hashAlice.length)
-        assertFalse(hashAlice.contains("alice"))
-        assertNotEquals(hashAlice, hashBob)
-        assertEquals(hashAlice, hashObfuscatedAccountId("uid-alice-123"))
-    }
-
-    @Test
-    fun annualSavingsPercent_calculatedStrictlyFromPlayMicros() {
-        // 7.99 * 12 = 95.88; (1 - 59.99 / 95.88) * 100 = 37.43% -> 37%
-        assertEquals(37, BillingCatalog.computeAnnualSavingsPercent(7_990_000L, 59_990_000L))
-        assertEquals(null, BillingCatalog.computeAnnualSavingsPercent(null, 59_990_000L))
-        assertEquals(null, BillingCatalog.computeAnnualSavingsPercent(0L, 59_990_000L))
-    }
-
-    // =========================================================================
-    // BILLING CONTROLLER TESTS
-    // =========================================================================
-
-    @Test
-    fun controller_queryOffers_loadsMonthlyAndAnnualAndComputesSavings() = runTest(UnconfinedTestDispatcher()) {
-        val controller = buildController(scope = backgroundScope)
-        controller.refreshOffers()
-
-        val state = controller.uiState.value
-        assertTrue(state.isPlayStoreAvailable)
-        assertEquals("7,99 €", state.monthlyOffer?.formattedPrice)
-        assertEquals("59,99 €", state.annualOffer?.formattedPrice)
-        assertEquals(37, state.annualSavingsPercent)
-
-        controller.selectBasePlan(BillingCatalog.BASE_PLAN_MONTHLY)
-        assertEquals("monthly", controller.uiState.value.selectedBasePlanId)
-        controller.selectBasePlan(BillingCatalog.BASE_PLAN_ANNUAL)
-        assertEquals("annual", controller.uiState.value.selectedBasePlanId)
-    }
-
-    @Test
-    fun controller_purchaseConfirmed_freeToPremiumAndRefreshesAiQuota() = runTest(UnconfinedTestDispatcher()) {
-        val gateway = FakePlayBillingGateway()
-        val backend = FakeBillingBackendClient()
-        var aiRefreshCount = 0
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val controller = buildController(
-            uid = "uid-1",
-            gateway = gateway,
-            backend = backend,
-            onEntitlementUpdated = { aiRefreshCount++ },
-            scope = backgroundScope,
-        )
-
-        controller.refreshAll()
-        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
-
-        controller.selectBasePlan(BillingCatalog.BASE_PLAN_ANNUAL)
-        controller.launchSelectedPurchase(activity)
-        assertEquals("annual", gateway.lastLaunchedOffer?.basePlanId)
-        assertEquals("uid-1", gateway.lastLaunchedUid)
-
-        gateway.emitUpdate(
-            PlayPurchaseUpdate.PurchasesReceived(
-                listOf(
-                    PlayPurchaseRecord(
-                        purchaseToken = "tok-annual-ok",
-                        productId = BillingCatalog.PRODUCT_ID_PREMIUM,
-                        basePlanId = BillingCatalog.BASE_PLAN_ANNUAL,
-                        purchaseState = PlayPurchaseState.PURCHASED,
-                    )
-                )
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "ok": true,
+                  "uid": "uid-prem-002",
+                  "emailVerified": true,
+                  "plan": "PREMIUM",
+                  "planTier": "PREMIUM",
+                  "dailyAiLimit": 50,
+                  "hasPremium": true,
+                  "subscriptionStatus": "active",
+                  "cancelAtPeriodEnd": false,
+                  "currentPeriodEnd": "2027-06-01T00:00:00Z",
+                  "entitlements": {
+                    "hasPremium": true,
+                    "dailyAiLimit": 50
+                  },
+                  "googlePlaySubscription": {
+                    "provider": "google_play",
+                    "packageName": "com.aistudio.finantool.kxrvpm",
+                    "productId": "finantool_premium",
+                    "basePlanId": "monthly",
+                    "status": "active",
+                    "googlePlayState": "SUBSCRIPTION_STATE_ACTIVE",
+                    "active": true,
+                    "autoRenewEnabled": true,
+                    "cancelAtPeriodEnd": false,
+                    "acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+                    "startTime": "2027-05-01T00:00:00Z",
+                    "expiryTime": "2027-06-01T00:00:00Z",
+                    "currentPeriodEnd": "2027-06-01T00:00:00Z",
+                    "latestOrderId": "GPA.1111-2222-3333-44444",
+                    "purchaseTokenHash": "b10a8db164e0754105b7a99be72e3fe5b10a8db164e0754105b7a99be72e3fe5",
+                    "isTestPurchase": false,
+                    "lastVerifiedAt": "2027-05-01T00:05:00Z",
+                    "lastNotificationType": "SUBSCRIPTION_RENEWED",
+                    "lastEventTimeMillis": 1809129900000
+                  },
+                  "source": "google_play_firestore"
+                }
+                """.trimIndent()
             )
         )
 
-        val state = controller.uiState.value
-        assertEquals(PlanTier.PREMIUM, state.activePlanTier)
-        assertEquals(SubscriptionLifecycleStatus.ACTIVE, state.subscriptionStatus)
-        assertEquals(50, state.aiDailyLimit)
-        assertEquals(BillingFeedback.PurchaseSuccess, state.feedback)
-        assertEquals(1, aiRefreshCount)
-        assertEquals(1, backend.verifyCalls.size)
+        val repo = buildRepo()
+        val resp = repo.fetchStatus().getOrThrow()
+        val normalized = NormalizedSubscriptionState.fromStatusResponse(resp)
+
+        assertTrue(normalized.hasPremium)
+        assertEquals(PlanTier.PREMIUM, normalized.planTier)
+        assertEquals(SubscriptionLifecycleStatus.ACTIVE, normalized.subscriptionStatus)
+        assertEquals("SUBSCRIPTION_STATE_ACTIVE", normalized.googlePlayState)
+        assertEquals("finantool_premium", normalized.productId)
+        assertEquals("monthly", normalized.basePlanId)
+        assertTrue(normalized.autoRenewEnabled)
+        assertFalse(normalized.cancelAtPeriodEnd)
+        assertEquals("2027-06-01T00:00:00Z", normalized.expiryTime)
+        assertEquals(Instant.parse("2027-06-01T00:00:00Z").toEpochMilli(), normalized.expiryEpochMillis)
+        assertEquals(50, normalized.dailyAiLimit)
+        assertTrue(normalized.acknowledged)
     }
 
+    // =========================================================================
+    // 4. DESERIALIZATION: GET /api/v1/assistant/usage (Sprint 4C.1 real schema)
+    // =========================================================================
+
     @Test
-    fun controller_pendingPurchase_neverGrantsPremium() = runTest(UnconfinedTestDispatcher()) {
+    fun t04_assistantUsage_deserializesExactSprint4C1Contract() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "ok": true,
+                  "uid": "uid-prem-002",
+                  "assistantEnabled": true,
+                  "planTier": "PREMIUM",
+                  "entitlements": {
+                    "hasPremium": true,
+                    "dailyAiLimit": 50
+                  },
+                  "consent": {
+                    "granted": true,
+                    "version": "2026-12-v1",
+                    "updatedAt": "2026-12-22T08:00:00Z"
+                  },
+                  "usage": {
+                    "dateKey": "2026-12-22",
+                    "planTier": "PREMIUM",
+                    "dailyLimit": 50,
+                    "usedToday": 14,
+                    "reservedToday": 1,
+                    "remainingToday": 35,
+                    "resetAt": "2026-12-23T00:00:00Z"
+                  }
+                }
+                """.trimIndent()
+            )
+        )
+
+        val aiRepo = buildAiRepo()
+        val resp = aiRepo.fetchUsage().getOrThrow()
+        assertTrue(resp.ok)
+        assertEquals("uid-prem-002", resp.uid)
+        assertTrue(resp.assistantEnabled)
+        assertEquals("PREMIUM", resp.planTier)
+        assertEquals(true, resp.entitlements?.hasPremium)
+        assertEquals(true, resp.consent?.granted)
+        assertEquals("2026-12-v1", resp.consent?.version)
+        assertEquals("2026-12-22", resp.usage?.dateKey)
+        assertEquals(50, resp.usage?.dailyLimit)
+        assertEquals(14, resp.usage?.usedToday)
+        assertEquals(1, resp.usage?.reservedToday)
+        assertEquals(35, resp.usage?.remainingToday)
+        assertEquals("2026-12-23T00:00:00Z", resp.usage?.resetAt)
+
+        val snapshot = AiUsageSnapshot.fromServer(resp)
+        assertEquals("PREMIUM", snapshot.planTier)
+        assertEquals(50, snapshot.dailyLimit)
+        assertEquals(14, snapshot.usedToday)
+        assertEquals(1, snapshot.reservedToday)
+        assertEquals(35, snapshot.remainingToday)
+        assertEquals("2026-12-23T00:00:00Z", snapshot.resetsAtUtc)
+        assertTrue(snapshot.aiEnabled)
+        assertTrue(snapshot.isAuthoritative)
+    }
+
+    // =========================================================================
+    // 5. ISO-8601 DATE PARSING VIA java.time.Instant (WITHOUT expiryTimeMillis)
+    // =========================================================================
+
+    @Test
+    fun t05_iso8601Parsing_usesJavaTimeInstantAndComputesExpiryWithoutExpiryTimeMillis() {
+        val futureIso = "2028-03-15T18:30:45.123Z"
+        val offsetIso = "2026-01-01T02:00:00+02:00"
+        val referenceNow = Instant.parse("2026-12-22T12:00:00Z").toEpochMilli()
+
+        val futureInstant = IsoDateTimeParser.parseInstant(futureIso)
+        assertNotNull(futureInstant)
+        assertEquals(Instant.parse(futureIso), futureInstant)
+        assertEquals(false, IsoDateTimeParser.isExpiredAt(futureIso, referenceNow))
+
+        val pastInstant = IsoDateTimeParser.parseInstant(offsetIso)
+        assertEquals(Instant.parse("2026-01-01T00:00:00Z"), pastInstant)
+        assertEquals(true, IsoDateTimeParser.isExpiredAt(offsetIso, referenceNow))
+
+        assertNull(IsoDateTimeParser.parseInstant("not-an-iso-date"))
+        assertNull(IsoDateTimeParser.parseEpochMillis(null))
+        assertNull(IsoDateTimeParser.isExpiredAt("", referenceNow))
+
+        val normalized = NormalizedSubscriptionState.fromStatusResponse(
+            sampleActiveStatus(expiryIso = futureIso)
+        )
+        assertEquals(futureInstant!!.toEpochMilli(), normalized.expiryEpochMillis)
+        assertEquals(false, normalized.isExpiryInPast(referenceNow))
+    }
+
+    // =========================================================================
+    // 6. PENDING / INCOMPLETE SUBSCRIPTION NEVER GRANTS PREMIUM
+    // =========================================================================
+
+    @Test
+    fun t06_pendingAndIncompleteSubscriptions_neverGrantPremium() = runTest(UnconfinedTestDispatcher()) {
+        // Case A: Server status returns subscriptionStatus = "incomplete" and googlePlaySubscription.status = "pending"
+        val pendingVerify = sampleActiveVerify(
+            status = "pending",
+            googlePlayState = "SUBSCRIPTION_STATE_PENDING",
+            entitled = false,
+        ).copy(subscriptionStatus = "incomplete")
+        val normalizedIncomplete = NormalizedSubscriptionState.fromVerifyResponse(pendingVerify)
+        assertFalse(normalizedIncomplete.hasPremium)
+        assertEquals(PlanTier.FREE, normalizedIncomplete.planTier)
+        assertEquals(SubscriptionLifecycleStatus.INCOMPLETE, normalizedIncomplete.subscriptionStatus)
+
+        // Case B: Defense-in-depth — even if a malformed payload had entitled=true alongside pending/incomplete
+        val malformedPending = sampleActiveVerify(
+            status = "pending",
+            googlePlayState = "SUBSCRIPTION_STATE_PENDING",
+            entitled = true,
+        )
+        val normalizedMalformed = NormalizedSubscriptionState.fromVerifyResponse(malformedPending)
+        assertFalse(normalizedMalformed.hasPremium)
+        assertEquals(PlanTier.FREE, normalizedMalformed.planTier)
+        assertEquals(SubscriptionLifecycleStatus.PENDING, normalizedMalformed.subscriptionStatus)
+
+        // Case C: Google Play callback reports PurchaseState.PENDING -> never calls /verify, never grants Premium
         val gateway = FakePlayBillingGateway()
         val backend = FakeBillingBackendClient()
         val controller = buildController(gateway = gateway, backend = backend, scope = backgroundScope)
@@ -424,56 +696,349 @@ class Sprint4BBillingTest {
         )
 
         val state = controller.uiState.value
+        assertFalse(state.hasActivePremium)
         assertEquals(PlanTier.FREE, state.activePlanTier)
         assertEquals(SubscriptionLifecycleStatus.PENDING, state.subscriptionStatus)
         assertEquals(BillingFeedback.PurchasePending, state.feedback)
         assertTrue(backend.verifyCalls.isEmpty())
     }
 
+    // =========================================================================
+    // 7. CANCELED WITH cancelAtPeriodEnd=true AND SERVER ENTITLE KEEPS PREMIUM
+    // =========================================================================
+
     @Test
-    fun controller_canceledAndNetworkErrorAndTokenConflict_keepFree() = runTest(UnconfinedTestDispatcher()) {
-        val gateway = FakePlayBillingGateway()
+    fun t07_canceledWithCancelAtPeriodEnd_andServerEntitled_keepsPremium() = runTest(UnconfinedTestDispatcher()) {
         val backend = FakeBillingBackendClient(
-            verifyHandler = { _, _, _ ->
-                Result.failure(BillingBackendException.TokenAlreadyOwnedByOtherAccount)
+            statusHandler = {
+                Result.success(
+                    sampleActiveStatus(
+                        basePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
+                        status = "canceled",
+                        googlePlayState = "SUBSCRIPTION_STATE_CANCELED",
+                        hasPremium = true,
+                        cancelAtPeriodEnd = true,
+                        autoRenewEnabled = false,
+                        expiryIso = "2027-01-15T00:00:00Z",
+                    )
+                )
             }
         )
-        val controller = buildController(gateway = gateway, backend = backend, scope = backgroundScope)
+        val controller = buildController(backend = backend, scope = backgroundScope)
 
-        gateway.emitUpdate(PlayPurchaseUpdate.UserCanceled)
-        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
-        assertEquals(BillingFeedback.PurchaseCanceled, controller.uiState.value.feedback)
-
-        gateway.emitUpdate(PlayPurchaseUpdate.Error(PlayBillingErrorCode.NETWORK_ERROR))
-        assertEquals(BillingFeedback.NetworkError, controller.uiState.value.feedback)
-
-        gateway.emitUpdate(
-            PlayPurchaseUpdate.PurchasesReceived(
-                listOf(
-                    PlayPurchaseRecord("tok-stolen", BillingCatalog.PRODUCT_ID_PREMIUM, "monthly", PlayPurchaseState.PURCHASED)
-                )
-            )
-        )
-        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
-        assertEquals(BillingFeedback.TokenOwnedByOtherAccount, controller.uiState.value.feedback)
+        val state = controller.uiState.value
+        assertTrue(state.hasActivePremium)
+        assertEquals(PlanTier.PREMIUM, state.activePlanTier)
+        assertEquals(SubscriptionLifecycleStatus.CANCELED, state.subscriptionStatus)
+        assertTrue(state.cancelAtPeriodEnd)
+        assertFalse(state.autoRenewEnabled)
+        assertEquals(50, state.aiDailyLimit)
     }
 
+    // =========================================================================
+    // 8. EXPIRED AND REVOKED BY SERVER -> RETURN TO FREE AND REFRESH AI USAGE
+    // =========================================================================
+
     @Test
-    fun controller_restorePurchases_verifiesExistingAndUpdatesQuota() = runTest(UnconfinedTestDispatcher()) {
+    fun t08_expiredAndRevokedByServer_returnToFreeAndRefreshAiUsage() = runTest(UnconfinedTestDispatcher()) {
+        var currentStatus = sampleActiveStatus()
+        var aiRefreshCount = 0
+        val backend = FakeBillingBackendClient(
+            statusHandler = { Result.success(currentStatus) }
+        )
+        val controller = buildController(
+            backend = backend,
+            onEntitlementUpdated = { aiRefreshCount++ },
+            scope = backgroundScope,
+        )
+        assertTrue(controller.uiState.value.hasActivePremium)
+        val refreshCountAfterActive = aiRefreshCount
+
+        // Transition 1: EXPIRED
+        currentStatus = sampleActiveStatus(
+            status = "expired",
+            googlePlayState = "SUBSCRIPTION_STATE_EXPIRED",
+            hasPremium = false,
+            autoRenewEnabled = false,
+        )
+        controller.refreshStatus()
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertEquals(SubscriptionLifecycleStatus.EXPIRED, controller.uiState.value.subscriptionStatus)
+        assertEquals(5, controller.uiState.value.aiDailyLimit)
+        assertEquals(refreshCountAfterActive + 1, aiRefreshCount)
+
+        // Transition 2: Back to ACTIVE, then REVOKED
+        currentStatus = sampleActiveStatus()
+        controller.refreshStatus()
+        assertTrue(controller.uiState.value.hasActivePremium)
+        val refreshBeforeRevoke = aiRefreshCount
+
+        currentStatus = sampleActiveStatus(
+            status = "revoked",
+            googlePlayState = "SUBSCRIPTION_STATE_REVOKED",
+            hasPremium = false,
+            autoRenewEnabled = false,
+        )
+        controller.refreshStatus()
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertEquals(SubscriptionLifecycleStatus.REVOKED, controller.uiState.value.subscriptionStatus)
+        assertEquals(5, controller.uiState.value.aiDailyLimit)
+        assertEquals(refreshBeforeRevoke + 1, aiRefreshCount)
+    }
+
+    // =========================================================================
+    // 9. UNVERIFIED EMAIL BLOCKS PURCHASE
+    // =========================================================================
+
+    @Test
+    fun t09_unverifiedEmail_blocksPurchaseWithZeroPlayLaunchCalls() = runTest(UnconfinedTestDispatcher()) {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+
+        // Case A: Firebase emailVerified = false locally
+        val gatewayLocal = FakePlayBillingGateway()
+        val backendLocal = FakeBillingBackendClient(emailVerified = false)
+        val ctrlLocal = buildController(gateway = gatewayLocal, backend = backendLocal, scope = backgroundScope)
+        ctrlLocal.refreshOffers()
+        ctrlLocal.launchSelectedPurchase(activity)
+
+        assertFalse(ctrlLocal.uiState.value.isAccountMappingRegistered)
+        assertFalse(ctrlLocal.uiState.value.canStartPurchase)
+        assertEquals(BillingFeedback.EmailNotVerified, ctrlLocal.uiState.value.feedback)
+        assertEquals(0, gatewayLocal.launchCallCount)
+        assertEquals(0, backendLocal.statusCallCount)
+
+        // Case B: Backend returns emailVerified = false in GET /status
+        val gatewayServer = FakePlayBillingGateway()
+        val backendServer = FakeBillingBackendClient(
+            emailVerified = true,
+            statusHandler = { Result.success(sampleFreeStatus(emailVerified = false)) },
+        )
+        val ctrlServer = buildController(gateway = gatewayServer, backend = backendServer, scope = backgroundScope)
+        ctrlServer.refreshOffers()
+        ctrlServer.launchSelectedPurchase(activity)
+
+        assertFalse(ctrlServer.uiState.value.isAccountMappingRegistered)
+        assertEquals(BillingFeedback.EmailNotVerified, ctrlServer.uiState.value.feedback)
+        assertEquals(0, gatewayServer.launchCallCount)
+    }
+
+    // =========================================================================
+    // 10. ERROR 403 OBFUSCATED_ACCOUNT_MISMATCH
+    // =========================================================================
+
+    @Test
+    fun t10_http403ObfuscatedAccountMismatch_mapsCleanlyAndNeverGrantsPremium() = runTest(UnconfinedTestDispatcher()) {
+        val gateway = FakePlayBillingGateway()
+        val backend = FakeBillingBackendClient(
+            verifyHandler = { _, _, _ -> Result.failure(BillingBackendException.ObfuscatedAccountMismatch) }
+        )
+        val controller = buildController(gateway = gateway, backend = backend, scope = backgroundScope)
+        gateway.emitUpdate(
+            PlayPurchaseUpdate.PurchasesReceived(
+                listOf(PlayPurchaseRecord("tok_other_hash", BillingCatalog.PRODUCT_ID_PREMIUM, "monthly", PlayPurchaseState.PURCHASED))
+            )
+        )
+
+        assertEquals(1, backend.verifyCalls.size)
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertEquals(BillingFeedback.ObfuscatedAccountMismatch, controller.uiState.value.feedback)
+        assertFalse(controller.uiState.value.canRetryVerification)
+
+        server.enqueue(
+            MockResponse().setResponseCode(403).setBody("""{"code":"OBFUSCATED_ACCOUNT_MISMATCH"}""")
+        )
+        val repo = buildRepo()
+        val err = repo.verifyPurchase("tok_other_hash", "finantool_premium", "monthly").exceptionOrNull()
+        assertTrue(err is BillingBackendException.ObfuscatedAccountMismatch)
+    }
+
+    // =========================================================================
+    // 11. ERROR 409 PURCHASE_TOKEN_OWNED_BY_OTHER_USER
+    // =========================================================================
+
+    @Test
+    fun t11_http409PurchaseTokenOwnedByOtherUser_mapsCleanlyAndNeverGrantsPremium() = runTest(UnconfinedTestDispatcher()) {
+        val gateway = FakePlayBillingGateway()
+        val backend = FakeBillingBackendClient(
+            verifyHandler = { _, _, _ -> Result.failure(BillingBackendException.TokenAlreadyOwnedByOtherAccount) }
+        )
+        val controller = buildController(gateway = gateway, backend = backend, scope = backgroundScope)
+        gateway.emitUpdate(
+            PlayPurchaseUpdate.PurchasesReceived(
+                listOf(PlayPurchaseRecord("tok_stolen", BillingCatalog.PRODUCT_ID_PREMIUM, "annual", PlayPurchaseState.PURCHASED))
+            )
+        )
+
+        assertEquals(1, backend.verifyCalls.size)
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertEquals(BillingFeedback.TokenOwnedByOtherAccount, controller.uiState.value.feedback)
+        assertFalse(controller.uiState.value.canRetryVerification)
+
+        server.enqueue(
+            MockResponse().setResponseCode(409).setBody("""{"code":"PURCHASE_TOKEN_OWNED_BY_OTHER_USER"}""")
+        )
+        val repo = buildRepo()
+        val err = repo.verifyPurchase("tok_stolen", "finantool_premium", "annual").exceptionOrNull()
+        assertTrue(err is BillingBackendException.TokenAlreadyOwnedByOtherAccount)
+    }
+
+    // =========================================================================
+    // 12. ERRORS 502 (GOOGLE PLAY API) & 503 (BACKEND/BILLING UNAVAILABLE) + 400/401/TIMEOUT
+    // =========================================================================
+
+    @Test
+    fun t12_http502And503And400And401AndTimeout_mapAccurately() = runTest {
+        val repo = buildRepo(readTimeoutSeconds = 1L)
+
+        server.enqueue(MockResponse().setResponseCode(502).setBody("""{"code":"GOOGLE_PLAY_API_ERROR"}"""))
+        assertTrue(repo.verifyPurchase("tok", "finantool_premium", "monthly").exceptionOrNull() is BillingBackendException.GooglePlayApiError)
+
+        server.enqueue(MockResponse().setResponseCode(503).setBody("""{"code":"BILLING_UNAVAILABLE"}"""))
+        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.ServiceUnavailable)
+
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"code":"INVALID_PAYLOAD"}"""))
+        assertTrue(repo.verifyPurchase("tok", "finantool_premium", "monthly").exceptionOrNull() is BillingBackendException.BadRequest)
+
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"APP_CHECK_FAILED"}"""))
+        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.AppCheckFailed)
+
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(401))
+        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.Unauthorized)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBodyDelay(2, TimeUnit.SECONDS).setBody("""{"ok":true}"""))
+        assertTrue(repo.fetchStatus().exceptionOrNull() is BillingBackendException.Timeout)
+
+        // Verify 401 single forced refresh succeeds on second attempt
+        val tokens = FakeTokenProvider()
+        val retryRepo = buildRepo(tokenProvider = tokens)
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"ok":true,"uid":"u1","emailVerified":true,"plan":"FREE","planTier":"FREE","dailyAiLimit":5,"hasPremium":false,"subscriptionStatus":"none","cancelAtPeriodEnd":false,"currentPeriodEnd":null,"googlePlaySubscription":null,"source":"firestore"}"""
+            )
+        )
+        assertTrue(retryRepo.fetchStatus().isSuccess)
+        assertEquals(1, tokens.forcedIdRefreshCount)
+    }
+
+    // =========================================================================
+    // 13. ACCOUNT SWITCH ISOLATION BY FIREBASE UID
+    // =========================================================================
+
+    @Test
+    fun t13_accountSwitch_isolatesStatePerFirebaseUidAndReleasesPreviousGateway() = runTest(UnconfinedTestDispatcher()) {
+        val aliceGateway = FakePlayBillingGateway()
+        val aliceBackend = FakeBillingBackendClient(
+            statusHandler = { Result.success(sampleActiveStatus(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL)) }
+        )
+        val aliceCtrl = buildController(
+            uid = "uid-alice",
+            gateway = aliceGateway,
+            backend = aliceBackend,
+            scope = backgroundScope,
+        )
+        assertTrue(aliceCtrl.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.PREMIUM, aliceCtrl.uiState.value.activePlanTier)
+
+        // Switching accounts tears down Alice's BillingController and creates a clean instance for Bob.
+        aliceCtrl.release()
+        assertEquals(1, aliceGateway.endConnectionCalls)
+
+        val bobBackend = FakeBillingBackendClient(
+            statusHandler = { Result.success(sampleFreeStatus()) }
+        )
+        val bobCtrl = buildController(
+            uid = "uid-bob",
+            gateway = FakePlayBillingGateway(),
+            backend = bobBackend,
+            scope = backgroundScope,
+        )
+        assertFalse(bobCtrl.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, bobCtrl.uiState.value.activePlanTier)
+        assertNull(bobCtrl.uiState.value.activeBasePlanId)
+    }
+
+    // =========================================================================
+    // 14. RESTORE VIA queryPurchasesAsync -> POST /verify -> GET /status -> GET /assistant/usage
+    //     WITH AUTHORITATIVE SERVER basePlanId
+    // =========================================================================
+
+    @Test
+    fun t14_restoreViaQueryPurchases_runsVerifyThenStatusThenAiUsage_andRespectsServerBasePlan() = runTest(UnconfinedTestDispatcher()) {
         val gateway = FakePlayBillingGateway(
             existingPurchasesResult = Result.success(
                 listOf(
+                    // Restore sends auxiliary catalog basePlanId ("monthly") when Play Purchase omits it
                     PlayPurchaseRecord(
-                        purchaseToken = "tok-restored-monthly",
+                        purchaseToken = "tok-restored-real-annual",
                         productId = BillingCatalog.PRODUCT_ID_PREMIUM,
                         basePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
                         purchaseState = PlayPurchaseState.PURCHASED,
+                        isAcknowledged = true,
                     )
                 )
             )
         )
-        val backend = FakeBillingBackendClient()
+        val eventOrder = mutableListOf<String>()
+        var postVerifyStatus = sampleFreeStatus()
+        val backend = FakeBillingBackendClient(
+            statusHandler = {
+                eventOrder += "status"
+                Result.success(postVerifyStatus)
+            },
+            verifyHandler = { _, _, _ ->
+                eventOrder += "verify"
+                // Backend Developer API reveals the subscription is actually `annual`
+                postVerifyStatus = sampleActiveStatus(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL)
+                Result.success(sampleActiveVerify(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL))
+            },
+        )
+        val controller = buildController(
+            gateway = gateway,
+            backend = backend,
+            onEntitlementUpdated = { eventOrder += "ai_usage" },
+            autoRegisterOnInit = false,
+            scope = backgroundScope,
+        )
+
+        controller.restorePurchases()
+
+        val state = controller.uiState.value
+        assertTrue(state.hasActivePremium)
+        assertEquals(PlanTier.PREMIUM, state.activePlanTier)
+        // Server authoritative basePlanId ("annual") overrides auxiliary ("monthly")
+        assertEquals(BillingCatalog.BASE_PLAN_ANNUAL, state.activeBasePlanId)
+        assertEquals(BillingFeedback.RestoreSuccess, state.feedback)
+        assertEquals(listOf("verify", "status", "ai_usage"), eventOrder)
+        assertEquals(BillingCatalog.BASE_PLAN_MONTHLY, backend.verifyCalls.single().third)
+    }
+
+    // =========================================================================
+    // 15. NETWORK FAILURE AFTER PURCHASE -> NO PREMIUM, RETAINS IN MEMORY, RECOVERS ON RETRY
+    // =========================================================================
+
+    @Test
+    fun t15_networkFailureAfterPurchase_doesNotGrantPremiumAndRecoversOnRetry() = runTest(UnconfinedTestDispatcher()) {
+        val gateway = FakePlayBillingGateway()
+        var shouldFailVerify = true
+        var serverStatus = sampleFreeStatus()
         var aiRefreshCount = 0
+        val backend = FakeBillingBackendClient(
+            statusHandler = { Result.success(serverStatus) },
+            verifyHandler = { _, _, basePlanId ->
+                if (shouldFailVerify) {
+                    Result.failure(BillingBackendException.NetworkError)
+                } else {
+                    serverStatus = sampleActiveStatus(basePlanId = basePlanId)
+                    Result.success(sampleActiveVerify(basePlanId = basePlanId))
+                }
+            },
+        )
         val controller = buildController(
             gateway = gateway,
             backend = backend,
@@ -481,90 +1046,162 @@ class Sprint4BBillingTest {
             scope = backgroundScope,
         )
 
-        controller.restorePurchases()
-        assertEquals(PlanTier.PREMIUM, controller.uiState.value.activePlanTier)
-        assertEquals(BillingFeedback.RestoreSuccess, controller.uiState.value.feedback)
-        assertEquals(1, backend.verifyCalls.size)
-        assertEquals(1, aiRefreshCount)
-    }
-
-    @Test
-    fun controller_canceledActiveVsExpiredRevoked_transitionsCorrectly() = runTest(UnconfinedTestDispatcher()) {
-        val backend = FakeBillingBackendClient(
-            statusResult = Result.success(
-                PlayBillingStatusResponse(
-                    planTier = "PREMIUM",
-                    isPremium = true,
-                    status = "CANCELED",
-                    basePlanId = "monthly",
-                    autoRenewing = false,
-                    expiryTime = "2027-01-15T00:00:00Z",
-                    aiDailyLimit = 50,
+        gateway.emitUpdate(
+            PlayPurchaseUpdate.PurchasesReceived(
+                listOf(
+                    PlayPurchaseRecord(
+                        purchaseToken = "tok-offline-recover",
+                        productId = BillingCatalog.PRODUCT_ID_PREMIUM,
+                        basePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
+                        purchaseState = PlayPurchaseState.PURCHASED,
+                        isAcknowledged = false,
+                    )
                 )
             )
         )
-        var aiRefreshCount = 0
-        val controller = buildController(backend = backend, onEntitlementUpdated = { aiRefreshCount++ }, scope = backgroundScope)
 
-        // Canceled but still within paid period -> remains PREMIUM
-        controller.refreshStatus()
-        assertEquals(PlanTier.PREMIUM, controller.uiState.value.activePlanTier)
-        assertEquals(SubscriptionLifecycleStatus.CANCELED, controller.uiState.value.subscriptionStatus)
+        // Network failure MUST NOT grant Premium locally, MUST enable in-memory retry
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertEquals(BillingFeedback.NetworkError, controller.uiState.value.feedback)
+        assertTrue(controller.uiState.value.canRetryVerification)
+        assertEquals(0, aiRefreshCount)
+
+        // Retry after connectivity returns succeeds via server verify -> status -> ai_usage
+        shouldFailVerify = false
+        controller.retryPendingVerification()
+
+        val recovered = controller.uiState.value
+        assertTrue(recovered.hasActivePremium)
+        assertEquals(PlanTier.PREMIUM, recovered.activePlanTier)
+        assertEquals(BillingCatalog.BASE_PLAN_MONTHLY, recovered.activeBasePlanId)
+        assertEquals(BillingFeedback.PurchaseSuccess, recovered.feedback)
+        assertFalse(recovered.canRetryVerification)
+        assertEquals(2, backend.verifyCalls.size)
+        assertEquals("tok-offline-recover", backend.verifyCalls[1].first)
         assertEquals(1, aiRefreshCount)
+    }
 
-        // Expired -> drops to FREE and triggers AI quota refresh
-        backend.statusResult = Result.success(
-            PlayBillingStatusResponse(planTier = "FREE", isPremium = false, status = "EXPIRED", aiDailyLimit = 5)
-        )
-        controller.refreshStatus()
-        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
-        assertEquals(SubscriptionLifecycleStatus.EXPIRED, controller.uiState.value.subscriptionStatus)
-        assertEquals(5, controller.uiState.value.aiDailyLimit)
-        assertEquals(2, aiRefreshCount)
+    // =========================================================================
+    // 16. SHA-256 OF FIREBASE UID COMPATIBLE WITH BACKEND hashFirebaseUid(uid)
+    // =========================================================================
 
-        // Grace period -> PREMIUM; Revoked -> FREE
-        backend.statusResult = Result.success(
-            PlayBillingStatusResponse(planTier = "PREMIUM", isPremium = true, status = "IN_GRACE_PERIOD", aiDailyLimit = 50)
+    @Test
+    fun t16_sha256ObfuscatedAccountId_is64LowercaseHexAndMatchesStandardVector() {
+        // Exact NIST SHA-256 vector for UTF-8 "abc", matching Node crypto.createHash('sha256').update('abc', 'utf8').digest('hex')
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            hashObfuscatedAccountId("abc"),
         )
-        controller.refreshStatus()
-        assertEquals(PlanTier.PREMIUM, controller.uiState.value.activePlanTier)
+        val hashAlice = hashObfuscatedAccountId("uid-alice-123")
+        val hashBob = hashObfuscatedAccountId("uid-bob-456")
+        assertEquals(64, hashAlice.length)
+        assertTrue(Regex("^[0-9a-f]{64}$").matches(hashAlice))
+        assertFalse(hashAlice.contains("alice"))
+        assertNotEquals(hashAlice, hashBob)
+        assertEquals(hashAlice, hashObfuscatedAccountId("uid-alice-123"))
 
-        backend.statusResult = Result.success(
-            PlayBillingStatusResponse(planTier = "FREE", isPremium = false, status = "REVOKED", aiDailyLimit = 5)
+        var threwOnBlank = false
+        try {
+            hashObfuscatedAccountId("   ")
+        } catch (_: IllegalArgumentException) {
+            threwOnBlank = true
+        }
+        assertTrue(threwOnBlank)
+    }
+
+    // =========================================================================
+    // 17. PURCHASE ATTEMPT WITHOUT PRIOR ACCOUNT REGISTRATION IS BLOCKED
+    // =========================================================================
+
+    @Test
+    fun t17_purchaseWithoutAccountMappingRegistration_isBlockedUntilStatusSucceeds() = runTest(UnconfinedTestDispatcher()) {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val gateway = FakePlayBillingGateway()
+        val backend = FakeBillingBackendClient()
+        val controller = buildController(
+            uid = "uid-unregistered",
+            gateway = gateway,
+            backend = backend,
+            autoRegisterOnInit = false,
+            scope = backgroundScope,
         )
+
+        controller.refreshOffers()
+        assertFalse(controller.uiState.value.isAccountMappingRegistered)
+        assertFalse(controller.uiState.value.canStartPurchase)
+
+        controller.launchSelectedPurchase(activity)
+        assertEquals(0, gateway.launchCallCount)
+        assertEquals(BillingFeedback.AccountRegistrationRequired, controller.uiState.value.feedback)
+
+        // Once GET /api/v1/billing/status registers googlePlayAccounts/{sha256(uid)}, purchase is allowed
         controller.refreshStatus()
-        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertTrue(controller.uiState.value.isAccountMappingRegistered)
+        assertTrue(controller.uiState.value.canStartPurchase)
+
+        controller.launchSelectedPurchase(activity)
+        assertEquals(1, gateway.launchCallCount)
+        assertEquals("uid-unregistered", gateway.lastLaunchedUid)
+    }
+
+    // =========================================================================
+    // 18. BACKEND /status UNAVAILABLE ON INIT BLOCKS NEW PURCHASES
+    // =========================================================================
+
+    @Test
+    fun t18_backendStatusUnavailableOnInit_blocksNewPurchase() = runTest(UnconfinedTestDispatcher()) {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val gateway = FakePlayBillingGateway()
+        val backend = FakeBillingBackendClient(
+            statusHandler = { Result.failure(BillingBackendException.ServiceUnavailable) }
+        )
+        val controller = buildController(
+            uid = "uid-alice",
+            gateway = gateway,
+            backend = backend,
+            autoRegisterOnInit = true,
+            scope = backgroundScope,
+        )
+
+        controller.refreshOffers()
+        assertEquals(1, backend.statusCallCount)
+        assertFalse(controller.uiState.value.isAccountMappingRegistered)
+        assertFalse(controller.uiState.value.canStartPurchase)
+
+        controller.launchSelectedPurchase(activity)
+        assertEquals(0, gateway.launchCallCount)
+        assertEquals(BillingFeedback.ServiceUnavailable, controller.uiState.value.feedback)
+    }
+
+    // =========================================================================
+    // EXTRA GUARANTEES: SAVINGS CALCULATION & LEGACY COMPATIBILITY
+    // =========================================================================
+
+    @Test
+    fun annualSavingsPercent_calculatedStrictlyFromPlayMicros() {
+        assertEquals(37, BillingCatalog.computeAnnualSavingsPercent(7_990_000L, 59_990_000L))
+        assertNull(BillingCatalog.computeAnnualSavingsPercent(null, 59_990_000L))
+        assertNull(BillingCatalog.computeAnnualSavingsPercent(0L, 59_990_000L))
     }
 
     @Test
-    fun controller_accountSwitch_isolatesEntitlementPerFirebaseUid() = runTest(UnconfinedTestDispatcher()) {
-        val aliceBackend = FakeBillingBackendClient(
-            statusResult = Result.success(
-                PlayBillingStatusResponse(planTier = "PREMIUM", isPremium = true, status = "ACTIVE", aiDailyLimit = 50)
-            )
-        )
-        val aliceGateway = FakePlayBillingGateway()
-        val aliceCtrl = buildController(uid = "alice", gateway = aliceGateway, backend = aliceBackend, scope = backgroundScope)
-        aliceCtrl.refreshStatus()
-        assertEquals(PlanTier.PREMIUM, aliceCtrl.uiState.value.activePlanTier)
-        aliceCtrl.release()
-        assertEquals(1, aliceGateway.endConnectionCalls)
-
-        val bobBackend = FakeBillingBackendClient(
-            statusResult = Result.success(
-                PlayBillingStatusResponse(planTier = "FREE", isPremium = false, status = "FREE", aiDailyLimit = 5)
-            )
-        )
-        val bobCtrl = buildController(uid = "bob", gateway = FakePlayBillingGateway(), backend = bobBackend, scope = backgroundScope)
-        bobCtrl.refreshStatus()
-        assertEquals(PlanTier.FREE, bobCtrl.uiState.value.activePlanTier)
-    }
-
-    @Test
-    fun legacyHomebuyerKitAndBundle_remainPreservedNonDestructively() {
+    fun legacyHomebuyerKitAndBundle_preservedWithoutAutoGrantingAndroidPremium() {
         assertTrue(BillingCatalog.hasActiveFeature(PlanTier.HOMEBUYER_KIT, PlanTier.HOMEBUYER_KIT))
-        assertTrue(BillingCatalog.hasActiveFeature(PlanTier.BUNDLE, PlanTier.PREMIUM))
         assertTrue(BillingCatalog.hasActiveFeature(PlanTier.BUNDLE, PlanTier.HOMEBUYER_KIT))
+        assertTrue(BillingCatalog.hasActiveFeature(PlanTier.BUNDLE, PlanTier.BUNDLE))
+        // Legacy tiers do NOT grant Android Premium unless backend explicitly returns hasPremium=true
+        assertFalse(BillingCatalog.hasActiveFeature(PlanTier.HOMEBUYER_KIT, PlanTier.PREMIUM))
+        assertFalse(BillingCatalog.hasActiveFeature(PlanTier.BUNDLE, PlanTier.PREMIUM))
         assertFalse(BillingCatalog.hasActiveFeature(PlanTier.FREE, PlanTier.PREMIUM))
+
+        val legacyStatus = sampleFreeStatus().copy(
+            plan = "HOMEBUYER_KIT",
+            planTier = "HOMEBUYER_KIT",
+            hasPremium = false,
+        )
+        val normalized = NormalizedSubscriptionState.fromStatusResponse(legacyStatus)
+        assertEquals(PlanTier.HOMEBUYER_KIT, normalized.planTier)
+        assertFalse(normalized.hasPremium)
     }
 }

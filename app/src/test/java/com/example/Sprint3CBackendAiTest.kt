@@ -13,12 +13,15 @@ import com.example.data.firebase.AuthTokenProvider
 import com.example.data.model.AiChatMessage
 import com.example.data.network.AssistantCategorySummaryDto
 import com.example.data.network.AssistantConsentResponse
+import com.example.data.network.AssistantConsentStateDto
 import com.example.data.network.AssistantFinancialContextDto
 import com.example.data.network.AssistantGoalSummaryDto
 import com.example.data.network.AssistantMortgageSummaryDto
 import com.example.data.network.AssistantQuotaDto
+import com.example.data.network.AssistantUsageDetailsDto
 import com.example.data.network.AssistantUsageResponse
 import com.example.data.network.BackendApiFactory
+import com.example.data.network.BackendEntitlementsDto
 import com.example.data.network.HEADER_APP_CHECK
 import com.example.data.network.HEADER_AUTHORIZATION
 import com.example.data.network.HEADER_IDEMPOTENCY_KEY
@@ -127,16 +130,25 @@ class Sprint3CBackendAiTest {
         var emailVerified: Boolean = true,
         var usageResult: Result<AssistantUsageResponse> = Result.success(
             AssistantUsageResponse(
+                ok = true,
+                uid = "uid-test",
+                assistantEnabled = true,
                 planTier = "FREE",
-                usedToday = 1,
-                dailyLimit = 5,
-                remainingToday = 4,
-                resetsAtUtc = "2026-12-23T00:00:00Z",
-                cooldownSeconds = 0,
-                aiEnabled = true,
-                consentGranted = true,
-                consentVersion = AiUsagePolicy.CONSENT_VERSION,
-                emailVerified = true,
+                entitlements = BackendEntitlementsDto(hasPremium = false, dailyAiLimit = 5),
+                consent = AssistantConsentStateDto(
+                    granted = true,
+                    version = AiUsagePolicy.CONSENT_VERSION,
+                    updatedAt = "2026-12-22T10:00:00Z",
+                ),
+                usage = AssistantUsageDetailsDto(
+                    dateKey = "2026-12-22",
+                    planTier = "FREE",
+                    dailyLimit = 5,
+                    usedToday = 1,
+                    reservedToday = 0,
+                    remainingToday = 4,
+                    resetAt = "2026-12-23T00:00:00Z",
+                ),
             )
         ),
         var consentResult: Result<AssistantConsentResponse> = Result.success(
@@ -225,16 +237,28 @@ class Sprint3CBackendAiTest {
             MockResponse().setResponseCode(200).setBody(
                 """
                 {
+                  "ok": true,
+                  "uid": "uid-premium-1",
+                  "assistantEnabled": true,
                   "planTier": "PREMIUM",
-                  "usedToday": 12,
-                  "dailyLimit": 50,
-                  "remainingToday": 38,
-                  "resetsAtUtc": "2026-12-23T00:00:00Z",
-                  "cooldownSeconds": 0,
-                  "aiEnabled": true,
-                  "consentGranted": true,
-                  "consentVersion": "2026-12-v1",
-                  "emailVerified": true
+                  "entitlements": {
+                    "hasPremium": true,
+                    "dailyAiLimit": 50
+                  },
+                  "consent": {
+                    "granted": true,
+                    "version": "2026-12-v1",
+                    "updatedAt": "2026-12-22T09:00:00Z"
+                  },
+                  "usage": {
+                    "dateKey": "2026-12-22",
+                    "planTier": "PREMIUM",
+                    "dailyLimit": 50,
+                    "usedToday": 12,
+                    "reservedToday": 1,
+                    "remainingToday": 37,
+                    "resetAt": "2026-12-23T00:00:00Z"
+                  }
                 }
                 """.trimIndent()
             )
@@ -245,13 +269,17 @@ class Sprint3CBackendAiTest {
         assertTrue(result.isSuccess)
 
         val body = result.getOrThrow()
+        assertTrue(body.ok)
+        assertEquals("uid-premium-1", body.uid)
+        assertTrue(body.assistantEnabled)
         assertEquals("PREMIUM", body.planTier)
-        assertEquals(12, body.usedToday)
-        assertEquals(50, body.dailyLimit)
-        assertEquals(38, body.remainingToday)
-        assertEquals("2026-12-23T00:00:00Z", body.resetsAtUtc)
-        assertTrue(body.aiEnabled)
-        assertEquals(true, body.consentGranted)
+        assertEquals(true, body.consent?.granted)
+        assertEquals("2026-12-22", body.usage?.dateKey)
+        assertEquals(12, body.usage?.usedToday)
+        assertEquals(1, body.usage?.reservedToday)
+        assertEquals(50, body.usage?.dailyLimit)
+        assertEquals(37, body.usage?.remainingToday)
+        assertEquals("2026-12-23T00:00:00Z", body.usage?.resetAt)
 
         val req = server.takeRequest()
         assertEquals("GET", req.method)
@@ -588,12 +616,18 @@ class Sprint3CBackendAiTest {
         val client = FakeAiChatClient(
             usageResult = Result.success(
                 AssistantUsageResponse(
+                    ok = true,
+                    assistantEnabled = true,
                     planTier = "FREE",
-                    usedToday = 0,
-                    dailyLimit = 5,
-                    remainingToday = 5,
-                    aiEnabled = true,
-                    consentGranted = false,
+                    consent = AssistantConsentStateDto(granted = false),
+                    usage = AssistantUsageDetailsDto(
+                        dateKey = "2026-12-22",
+                        planTier = "FREE",
+                        dailyLimit = 5,
+                        usedToday = 0,
+                        reservedToday = 0,
+                        remainingToday = 5,
+                    ),
                 )
             )
         )
@@ -614,7 +648,13 @@ class Sprint3CBackendAiTest {
         val consentStore = FakeAiConsentStore(AiConsentStatus.UNKNOWN)
         val client = FakeAiChatClient(
             usageResult = Result.success(
-                AssistantUsageResponse(aiEnabled = true, dailyLimit = 5, remainingToday = 5, consentGranted = null)
+                AssistantUsageResponse(
+                    ok = true,
+                    assistantEnabled = true,
+                    planTier = "FREE",
+                    consent = null,
+                    usage = AssistantUsageDetailsDto(dailyLimit = 5, usedToday = 0, remainingToday = 5),
+                )
             ),
             consentResult = Result.failure(AiBackendException.NetworkError),
         )
@@ -643,12 +683,18 @@ class Sprint3CBackendAiTest {
         val client = FakeAiChatClient(
             usageResult = Result.success(
                 AssistantUsageResponse(
+                    ok = true,
+                    assistantEnabled = true,
                     planTier = "FREE",
-                    usedToday = 5,
-                    dailyLimit = 5,
-                    remainingToday = 0,
-                    aiEnabled = true,
-                    consentGranted = true,
+                    consent = AssistantConsentStateDto(granted = true),
+                    usage = AssistantUsageDetailsDto(
+                        dateKey = "2026-12-22",
+                        planTier = "FREE",
+                        dailyLimit = 5,
+                        usedToday = 5,
+                        reservedToday = 0,
+                        remainingToday = 0,
+                    ),
                 )
             )
         )

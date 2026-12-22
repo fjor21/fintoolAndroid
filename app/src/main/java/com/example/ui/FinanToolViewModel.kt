@@ -816,6 +816,10 @@ class FinanToolViewModel(
         billingController?.restorePurchases()
     }
 
+    fun retryPendingBillingVerification() {
+        billingController?.retryPendingVerification()
+    }
+
     fun dismissBillingFeedback() {
         billingController?.dismissFeedback()
     }
