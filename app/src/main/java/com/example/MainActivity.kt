@@ -62,9 +62,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.ai.AiUsageTracker
+import com.example.data.billing.BillingRepository
+import com.example.data.billing.PlayBillingManager
 import com.example.data.firebase.AiAssistantRepository
 import com.example.data.firebase.FinanToolRepository
 import com.example.data.firebase.configureAppCheck
+import com.example.data.firebase.findActivity
 import com.example.data.firebase.signOutUser
 import com.example.data.model.PlanTier
 import com.example.data.model.UiState
@@ -206,6 +209,8 @@ private fun FinanToolMainShell(
                     initialDisplayName = userDisplayName,
                     initialEmail = userEmail,
                     aiUsageTracker = AiUsageTracker(app, currentUserId),
+                    billingGateway = PlayBillingManager(app),
+                    billingBackend = BillingRepository(),
                 )
             }
         }
@@ -221,6 +226,7 @@ private fun FinanToolMainShell(
     val aiUsageState by viewModel.aiUsageState.collectAsStateWithLifecycle()
     val aiConsentState by viewModel.aiConsentState.collectAsStateWithLifecycle()
     val canRetryLastAiFailed by viewModel.canRetryLastAiFailed.collectAsStateWithLifecycle()
+    val billingState by viewModel.billingState.collectAsStateWithLifecycle()
     val mortgageInput by viewModel.mortgageInput.collectAsStateWithLifecycle()
     val summary by viewModel.monthlySummary.collectAsStateWithLifecycle()
 
@@ -244,6 +250,12 @@ private fun FinanToolMainShell(
     LaunchedEffect(currentTab) {
         if (currentTab == FinanToolTab.ASSISTANT) {
             viewModel.refreshAiUsage()
+        }
+    }
+
+    LaunchedEffect(showPlansSheet) {
+        if (showPlansSheet) {
+            viewModel.refreshBilling()
         }
     }
 
@@ -407,8 +419,19 @@ private fun FinanToolMainShell(
 
     if (showPlansSheet) {
         val activeTier = (profileState as? UiState.Success)?.data?.planTierEnum() ?: PlanTier.FREE
+        val activity = context.findActivity()
         PlansBottomSheet(
-            activeTier = activeTier,
+            profileTier = activeTier,
+            billingState = billingState,
+            onSelectBasePlan = viewModel::selectBillingBasePlan,
+            onSubscribeClicked = {
+                if (activity != null) {
+                    viewModel.launchPremiumPurchase(activity)
+                }
+            },
+            onRestorePurchases = viewModel::restorePurchases,
+            onRefreshBilling = viewModel::refreshBilling,
+            onDismissFeedback = viewModel::dismissBillingFeedback,
             onDismiss = { showPlansSheet = false },
         )
     }

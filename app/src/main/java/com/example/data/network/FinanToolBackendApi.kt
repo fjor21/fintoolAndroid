@@ -178,6 +178,39 @@ data class AssistantApiErrorBody(
     val retryAfterSeconds: Int? = null,
 )
 
+// --- Google Play Billing DTOs (Sprint 4B-2) ---
+
+@JsonClass(generateAdapter = true)
+data class PlayVerifyPurchaseRequest(
+    val purchaseToken: String,
+    val productId: String,
+    val basePlanId: String,
+)
+
+/**
+ * Authoritative billing status returned by:
+ * - `POST /api/v1/billing/google-play/verify`
+ * - `GET  /api/v1/billing/status`
+ *
+ * Fields are optional/defaulted to tolerate minor backend evolution while keeping server truth authoritative.
+ * Never store or treat client booleans as authority over this response.
+ */
+@JsonClass(generateAdapter = true)
+data class PlayBillingStatusResponse(
+    val planTier: String = "FREE",
+    val isPremium: Boolean? = null,
+    val status: String? = null,
+    val subscriptionState: String? = null,
+    val productId: String? = null,
+    val basePlanId: String? = null,
+    val autoRenewing: Boolean? = null,
+    val expiryTime: String? = null,
+    val expiryTimeMillis: Long? = null,
+    val acknowledged: Boolean? = null,
+    val aiDailyLimit: Int? = null,
+    val environment: String? = null,
+)
+
 // --- Retrofit Contract ---
 
 interface FinanToolBackendApi {
@@ -206,6 +239,19 @@ interface FinanToolBackendApi {
         @Header(HEADER_IDEMPOTENCY_KEY) idempotencyKey: String,
         @Body request: AssistantChatRequest,
     ): Response<AssistantChatResponse>
+
+    @POST("api/v1/billing/google-play/verify")
+    suspend fun verifyGooglePlayPurchase(
+        @Header(HEADER_AUTHORIZATION) bearerToken: String,
+        @Header(HEADER_APP_CHECK) appCheckToken: String? = null,
+        @Body request: PlayVerifyPurchaseRequest,
+    ): Response<PlayBillingStatusResponse>
+
+    @GET("api/v1/billing/status")
+    suspend fun getBillingStatus(
+        @Header(HEADER_AUTHORIZATION) bearerToken: String,
+        @Header(HEADER_APP_CHECK) appCheckToken: String? = null,
+    ): Response<PlayBillingStatusResponse>
 }
 
 sealed interface BackendConnectionStatus {

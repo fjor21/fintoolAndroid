@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiConsentStatus
 import com.example.data.ai.AiConsentStore
 import com.example.data.ai.AiUsageSnapshot
+import com.example.data.billing.BillingBackendClient
+import com.example.data.billing.PlayBillingGateway
 import com.example.data.firebase.AiChatClient
 import com.example.data.firebase.FinanToolRepository
 import com.example.data.firebase.FirestoreErrorKind
@@ -282,6 +284,8 @@ class FinanToolViewModel(
     initialDisplayName: String,
     initialEmail: String,
     aiUsageTracker: AiConsentStore? = null,
+    billingGateway: PlayBillingGateway? = null,
+    billingBackend: BillingBackendClient? = null,
 ) : ViewModel() {
 
     private val _selectedMonth = MutableStateFlow(CurrencyFormatters.currentMonthKey())
@@ -300,6 +304,24 @@ class FinanToolViewModel(
         scope = viewModelScope,
         onEvent = { event -> _snackbarEvents.tryEmit(event) },
     )
+
+    private val billingController: BillingController? =
+        if (billingGateway != null && billingBackend != null) {
+            BillingController(
+                firebaseUid = currentUserId,
+                billingGateway = billingGateway,
+                billingBackend = billingBackend,
+                scope = viewModelScope,
+                onEntitlementUpdated = { aiController.refreshUsage() },
+            )
+        } else {
+            null
+        }
+
+    val billingState: StateFlow<BillingUiState> =
+        billingController?.uiState ?: MutableStateFlow(
+            BillingUiState(isBackendConfigured = billingBackend?.isConfigured == true)
+        ).asStateFlow()
 
     val isAiBackendConfigured: Boolean
         get() = aiController.isBackendConfigured
@@ -775,4 +797,31 @@ class FinanToolViewModel(
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
                 initialValue = UiState.Loading,
             )
+
+    // --- Google Play Billing (Sprint 4B-2) ---
+
+    fun refreshBilling() {
+        billingController?.refreshAll()
+    }
+
+    fun selectBillingBasePlan(basePlanId: String) {
+        billingController?.selectBasePlan(basePlanId)
+    }
+
+    fun launchPremiumPurchase(activity: android.app.Activity) {
+        billingController?.launchSelectedPurchase(activity)
+    }
+
+    fun restorePurchases() {
+        billingController?.restorePurchases()
+    }
+
+    fun dismissBillingFeedback() {
+        billingController?.dismissFeedback()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        billingController?.release()
+    }
 }
