@@ -27,6 +27,16 @@ import kotlinx.coroutines.launch
 
 private const val BILLING_CTRL_TAG = "BillingCtrl"
 
+/**
+ * In-memory holder for a purchase whose backend verification failed transiently.
+ * Retains the original [PlayPurchaseRecord] (including `basePlanId = null` on restore) and [isRestore]
+ * context so retries preserve the exact request payload and UI feedback without persisting tokens.
+ */
+data class PendingBillingVerification(
+    val record: PlayPurchaseRecord,
+    val isRestore: Boolean,
+)
+
 sealed interface BillingFeedback {
     data object BackendNotConfigured : BillingFeedback
     data object PurchaseSuccess : BillingFeedback
@@ -155,7 +165,7 @@ class BillingController(
      * Transient in-memory holder for purchases whose backend verification failed due to network/timeout/5xx.
      * Never persisted to DataStore and never logged. Cleared on successful verification, terminal 4xx, or release().
      */
-    private var pendingRetryPurchases: List<PlayPurchaseRecord> = emptyList()
+    private var pendingRetryVerifications: List<PendingBillingVerification> = emptyList()
 
     init {
         scope.launch {
@@ -349,10 +359,10 @@ class BillingController(
 
     /** Retries backend verification for purchases retained in memory after a transient network/5xx error. */
     fun retryPendingVerification() {
-        val toRetry = pendingRetryPurchases
+        val toRetry = pendingRetryVerifications
         if (toRetry.isEmpty() || _uiState.value.isBusy) return
         scope.launch {
-            verifyReceivedPurchases(toRetry, isRestore = false)
+            verifyPendingItems(toRetry)
         }
     }
 
@@ -488,6 +498,13 @@ class BillingController(
         records: List<PlayPurchaseRecord>,
         isRestore: Boolean,
     ) {
+        verifyPendingItems(records.map { PendingBillingVerification(record = it, isRestore = isRestore) })
+    }
+
+    private suspend fun verifyPendingItems(items: List<PendingBillingVerification>) {
+        if (items.isEmpty()) return
+        val isRestoreContext = items.all { it.isRestore }
+
         if (!billingBackend.isConfigured) {
             _uiState.update {
                 it.copy(
@@ -503,8 +520,8 @@ class BillingController(
         _uiState.update {
             it.copy(
                 isPurchasing = false,
-                isVerifying = !isRestore,
-                isRestoring = isRestore,
+                isVerifying = !isRestoreContext,
+                isRestoring = isRestoreContext,
                 feedback = null,
             )
         }
@@ -513,9 +530,10 @@ class BillingController(
             var anyVerifiedSuccess = false
             var grantedPremium = false
             var sawPendingOrIncomplete = false
-            val retryableFailures = mutableListOf<PlayPurchaseRecord>()
+            val retryableFailures = mutableListOf<PendingBillingVerification>()
 
-            for (record in records) {
+            for (item in items) {
+                val record = item.record
                 billingBackend.verifyPurchase(
                     purchaseToken = record.purchaseToken,
                     productId = record.productId,
@@ -534,7 +552,7 @@ class BillingController(
                 }.onFailure { error ->
                     lastError = error
                     if ((error as? BillingBackendException)?.isTransientVerificationFailure == true) {
-                        retryableFailures += record
+                        retryableFailures += item
                     }
                 }
             }
@@ -561,18 +579,18 @@ class BillingController(
                 onEntitlementUpdated()
             }
 
-            pendingRetryPurchases = retryableFailures.toList()
+            pendingRetryVerifications = retryableFailures.toList()
 
             _uiState.update {
                 it.copy(
                     isVerifying = false,
                     isRestoring = false,
-                    canRetryVerification = pendingRetryPurchases.isNotEmpty(),
+                    canRetryVerification = pendingRetryVerifications.isNotEmpty(),
                     feedback = when {
-                        grantedPremium -> if (isRestore) BillingFeedback.RestoreSuccess else BillingFeedback.PurchaseSuccess
+                        grantedPremium -> if (isRestoreContext) BillingFeedback.RestoreSuccess else BillingFeedback.PurchaseSuccess
                         sawPendingOrIncomplete -> BillingFeedback.PurchasePending
                         lastError != null -> mapBackendError(lastError)
-                        isRestore -> BillingFeedback.RestoreNothingFound
+                        isRestoreContext -> BillingFeedback.RestoreNothingFound
                         else -> BillingFeedback.VerificationRejected
                     },
                 )
@@ -581,12 +599,12 @@ class BillingController(
             throw e
         } catch (e: Exception) {
             Log.w(BILLING_CTRL_TAG, "Unexpected verification error: ${e.javaClass.simpleName}")
-            pendingRetryPurchases = records
+            pendingRetryVerifications = items
             _uiState.update {
                 it.copy(
                     isVerifying = false,
                     isRestoring = false,
-                    canRetryVerification = pendingRetryPurchases.isNotEmpty(),
+                    canRetryVerification = pendingRetryVerifications.isNotEmpty(),
                     feedback = BillingFeedback.VerificationRejected,
                 )
             }
@@ -668,7 +686,7 @@ class BillingController(
     }
 
     fun release() {
-        pendingRetryPurchases = emptyList()
+        pendingRetryVerifications = emptyList()
         billingGateway.endConnection()
     }
 }

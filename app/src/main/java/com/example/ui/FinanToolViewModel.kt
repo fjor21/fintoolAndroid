@@ -695,8 +695,8 @@ class FinanToolViewModel(
         aiController.refreshUsage()
     }
 
-    fun setAiConsent(granted: Boolean) {
-        aiController.setConsent(granted)
+    fun setAiConsent(accepted: Boolean) {
+        aiController.setConsent(accepted)
     }
 
     fun sendAiMessage(

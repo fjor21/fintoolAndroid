@@ -3,6 +3,7 @@ package com.example.ui
 import android.util.Log
 import com.example.data.ai.AiConsentStatus
 import com.example.data.ai.AiConsentStore
+import com.example.data.ai.AiUsagePolicy
 import com.example.data.ai.AiUsageSnapshot
 import com.example.data.firebase.AiBackendException
 import com.example.data.firebase.AiChatClient
@@ -107,19 +108,33 @@ class AiAssistantController(
         scope.launch { refreshUsageInternal() }
     }
 
+    private fun resolveServerConsentStatus(
+        accepted: Boolean?,
+        policyVersion: String?,
+    ): AiConsentStatus = when {
+        accepted == false -> AiConsentStatus.DECLINED
+        accepted == true && policyVersion?.trim() == AiUsagePolicy.CONSENT_VERSION -> AiConsentStatus.GRANTED
+        else -> AiConsentStatus.UNKNOWN
+    }
+
     private suspend fun refreshUsageInternal() {
         _usageState.value = AiUsageSnapshot.loading(_usageState.value)
         aiClient.fetchUsage()
             .onSuccess { resp ->
                 _usageState.value = AiUsageSnapshot.fromServer(resp)
-                resp.consent?.granted?.let { serverGranted ->
-                    val status = if (serverGranted) AiConsentStatus.GRANTED else AiConsentStatus.DECLINED
-                    _consentState.value = status
-                    try {
-                        consentStore?.setConsent(status)
-                    } catch (_: Exception) {
-                        // Local cache write failure must not override authoritative server state.
-                    }
+                val status = resolveServerConsentStatus(
+                    accepted = resp.consent?.accepted,
+                    policyVersion = resp.consent?.policyVersion,
+                )
+                _consentState.value = status
+                if (status != AiConsentStatus.GRANTED) {
+                    pendingAttempt = null
+                    _canRetryLastFailed.value = false
+                }
+                try {
+                    consentStore?.setConsent(status)
+                } catch (_: Exception) {
+                    // Local cache write failure must not override authoritative server state.
                 }
             }
             .onFailure { error ->
@@ -131,23 +146,33 @@ class AiAssistantController(
             }
     }
 
-    fun setConsent(granted: Boolean) {
+    fun setConsent(accepted: Boolean) {
         if (!aiClient.isConfigured) {
             _streamState.value = AiStreamState.Error(AiErrorKind.BackendNotConfigured)
             onEvent(SnackbarEvent.AiConsentSyncFailed)
             return
         }
         scope.launch {
-            aiClient.updateConsent(granted)
+            aiClient.updateConsent(accepted)
                 .onSuccess { resp ->
-                    val next = if (resp.granted) AiConsentStatus.GRANTED else AiConsentStatus.DECLINED
+                    val serverAccepted = resp.resolvedAccepted
+                    if (serverAccepted == null) {
+                        Log.w(AI_CTRL_TAG, "Consent update response missing accepted field")
+                        _streamState.value = AiStreamState.Error(AiErrorKind.EmptyResponse)
+                        onEvent(SnackbarEvent.AiConsentSyncFailed)
+                        return@onSuccess
+                    }
+                    val next = resolveServerConsentStatus(
+                        accepted = serverAccepted,
+                        policyVersion = resp.resolvedPolicyVersion,
+                    )
                     _consentState.value = next
                     try {
                         consentStore?.setConsent(next)
                     } catch (_: Exception) {
                         // Keep server-confirmed state in memory.
                     }
-                    if (!resp.granted) {
+                    if (next != AiConsentStatus.GRANTED) {
                         pendingAttempt = null
                         _canRetryLastFailed.value = false
                     }
@@ -158,7 +183,7 @@ class AiAssistantController(
                 }
                 .onFailure { error ->
                     Log.w(AI_CTRL_TAG, "Consent update failed: ${error.javaClass.simpleName}")
-                    // Do NOT locally pretend consent succeeded on the server.
+                    // Do NOT locally pretend consent acceptance or revocation succeeded on the server.
                     _streamState.value = AiStreamState.Error(mapExceptionToErrorKind(error))
                     onEvent(SnackbarEvent.AiConsentSyncFailed)
                 }

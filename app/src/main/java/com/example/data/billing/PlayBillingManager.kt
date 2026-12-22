@@ -45,7 +45,7 @@ data class PlayProductOffer(
 data class PlayPurchaseRecord(
     val purchaseToken: String,
     val productId: String,
-    val basePlanId: String,
+    val basePlanId: String? = null,
     val purchaseState: PlayPurchaseState,
     val isAcknowledged: Boolean = false,
 )
@@ -116,22 +116,31 @@ class PlayBillingManager(
     override val purchaseUpdates: SharedFlow<PlayPurchaseUpdate> = _purchaseUpdates.asSharedFlow()
 
     private var cachedProductDetails: ProductDetails? = null
-    private var lastSelectedBasePlanId: String = BillingCatalog.BASE_PLAN_MONTHLY
+
+    /**
+     * Temporary basePlanId captured exclusively when [launchPurchase] starts a checkout in this session.
+     * Always `null` initially and cleared after handling the callback or ending the connection so cold
+     * or restored Play callbacks are never mislabeled as `monthly`.
+     */
+    @Volatile
+    private var pendingCheckoutBasePlanId: String? = null
 
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
+        val activeSelection = pendingCheckoutBasePlanId
+        pendingCheckoutBasePlanId = null
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
-                val mapped = purchases.orEmpty()
+                val matching = purchases.orEmpty()
                     .filter { it.products.contains(BillingCatalog.PRODUCT_ID_PREMIUM) }
-                    .map { purchase ->
-                        PlayPurchaseRecord(
-                            purchaseToken = purchase.purchaseToken,
-                            productId = BillingCatalog.PRODUCT_ID_PREMIUM,
-                            basePlanId = lastSelectedBasePlanId,
-                            purchaseState = mapPurchaseState(purchase.purchaseState),
-                            isAcknowledged = purchase.isAcknowledged,
-                        )
-                    }
+                val mapped = matching.map { purchase ->
+                    resolveCallbackPurchaseRecord(
+                        purchaseToken = purchase.purchaseToken,
+                        purchaseState = mapPurchaseState(purchase.purchaseState),
+                        isAcknowledged = purchase.isAcknowledged,
+                        activeCheckoutBasePlanId = activeSelection,
+                        matchingPurchaseCount = matching.size,
+                    )
+                }
                 if (mapped.isNotEmpty()) {
                     _purchaseUpdates.tryEmit(PlayPurchaseUpdate.PurchasesReceived(mapped))
                 }
@@ -238,7 +247,6 @@ class PlayBillingManager(
             return Result.failure(PlayBillingException(mapResponseCode(connResult.responseCode)))
         }
 
-        lastSelectedBasePlanId = offer.basePlanId
         val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(details)
             .setOfferToken(offer.offerToken)
@@ -249,10 +257,12 @@ class PlayBillingManager(
             .setObfuscatedAccountId(hashObfuscatedAccountId(firebaseUid))
             .build()
 
+        pendingCheckoutBasePlanId = offer.basePlanId.takeIf { it in BillingCatalog.ALLOWED_BASE_PLANS }
         val result = billingClient.launchBillingFlow(activity, flowParams)
         return if (result.responseCode == BillingClient.BillingResponseCode.OK) {
             Result.success(Unit)
         } else {
+            pendingCheckoutBasePlanId = null
             Log.w(BILLING_TAG, "launchBillingFlow failed code=${result.responseCode}")
             Result.failure(PlayBillingException(mapResponseCode(result.responseCode)))
         }
@@ -284,9 +294,8 @@ class PlayBillingManager(
                             purchaseToken = purchase.purchaseToken,
                             productId = BillingCatalog.PRODUCT_ID_PREMIUM,
                             // Play Billing `Purchase` does not expose basePlanId on restore;
-                            // send a valid auxiliary catalog value while the backend verification response
-                            // remains authoritative for the real basePlanId.
-                            basePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
+                            // omit it (`null`) so the backend resolves the authoritative basePlanId.
+                            basePlanId = null,
                             purchaseState = mapPurchaseState(purchase.purchaseState),
                             isAcknowledged = purchase.isAcknowledged,
                         )
@@ -297,6 +306,7 @@ class PlayBillingManager(
     }
 
     override fun endConnection() {
+        pendingCheckoutBasePlanId = null
         try {
             billingClient.endConnection()
         } catch (_: Exception) {
@@ -354,3 +364,34 @@ class PlayBillingManager(
 }
 
 class PlayBillingException(val code: PlayBillingErrorCode) : Exception(code.name)
+
+/**
+ * Pure mapper used by `PurchasesUpdatedListener` so active checkout callbacks attach the verified
+ * `basePlanId` ONLY when a single purchase matches an in-flight checkout; cold deliveries (e.g. a
+ * previously PENDING purchase confirmed after process restart) or ambiguous multi-purchase callbacks
+ * always pass `basePlanId = null` so the backend resolves the authoritative base plan.
+ */
+internal fun resolveCallbackPurchaseRecord(
+    purchaseToken: String,
+    purchaseState: PlayPurchaseState,
+    isAcknowledged: Boolean,
+    activeCheckoutBasePlanId: String?,
+    matchingPurchaseCount: Int,
+): PlayPurchaseRecord {
+    val reliableBasePlanId = if (
+        matchingPurchaseCount == 1 &&
+        activeCheckoutBasePlanId != null &&
+        activeCheckoutBasePlanId in BillingCatalog.ALLOWED_BASE_PLANS
+    ) {
+        activeCheckoutBasePlanId
+    } else {
+        null
+    }
+    return PlayPurchaseRecord(
+        purchaseToken = purchaseToken,
+        productId = BillingCatalog.PRODUCT_ID_PREMIUM,
+        basePlanId = reliableBasePlanId,
+        purchaseState = purchaseState,
+        isAcknowledged = isAcknowledged,
+    )
+}

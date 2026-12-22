@@ -16,6 +16,7 @@ import com.example.data.billing.PlayPurchaseState
 import com.example.data.billing.PlayPurchaseUpdate
 import com.example.data.billing.SubscriptionLifecycleStatus
 import com.example.data.billing.hashObfuscatedAccountId
+import com.example.data.billing.resolveCallbackPurchaseRecord
 import com.example.data.firebase.AiAssistantRepository
 import com.example.data.firebase.AuthTokenProvider
 import com.example.data.model.PlanTier
@@ -264,11 +265,11 @@ class Sprint4BBillingTest {
         override val isConfigured: Boolean = true,
         var emailVerified: Boolean = true,
         var statusHandler: suspend () -> Result<PlayBillingStatusResponse> = { Result.success(sampleFreeStatus()) },
-        var verifyHandler: suspend (String, String, String) -> Result<PlayVerifyPurchaseResponse> = { _, _, basePlanId ->
-            Result.success(sampleActiveVerify(basePlanId = basePlanId))
+        var verifyHandler: suspend (String, String, String?) -> Result<PlayVerifyPurchaseResponse> = { _, _, basePlanId ->
+            Result.success(sampleActiveVerify(basePlanId = basePlanId ?: BillingCatalog.BASE_PLAN_ANNUAL))
         },
     ) : BillingBackendClient {
-        val verifyCalls = mutableListOf<Triple<String, String, String>>()
+        val verifyCalls = mutableListOf<Triple<String, String, String?>>()
         val callSequence = mutableListOf<String>()
         var statusCallCount = 0
 
@@ -283,7 +284,7 @@ class Sprint4BBillingTest {
         override suspend fun verifyPurchase(
             purchaseToken: String,
             productId: String,
-            basePlanId: String,
+            basePlanId: String?,
         ): Result<PlayVerifyPurchaseResponse> {
             verifyCalls.add(Triple(purchaseToken, productId, basePlanId))
             callSequence += "verify"
@@ -574,8 +575,8 @@ class Sprint4BBillingTest {
                     "dailyAiLimit": 50
                   },
                   "consent": {
-                    "granted": true,
-                    "version": "2026-12-v1",
+                    "accepted": true,
+                    "policyVersion": "2026-12-v1",
                     "updatedAt": "2026-12-22T08:00:00Z"
                   },
                   "usage": {
@@ -599,8 +600,9 @@ class Sprint4BBillingTest {
         assertTrue(resp.assistantEnabled)
         assertEquals("PREMIUM", resp.planTier)
         assertEquals(true, resp.entitlements?.hasPremium)
-        assertEquals(true, resp.consent?.granted)
-        assertEquals("2026-12-v1", resp.consent?.version)
+        assertEquals(true, resp.consent?.accepted)
+        assertEquals("2026-12-v1", resp.consent?.policyVersion)
+        assertEquals("2026-12-22T08:00:00Z", resp.consent?.updatedAt)
         assertEquals("2026-12-22", resp.usage?.dateKey)
         assertEquals(50, resp.usage?.dailyLimit)
         assertEquals(14, resp.usage?.usedToday)
@@ -969,15 +971,15 @@ class Sprint4BBillingTest {
     // =========================================================================
 
     @Test
-    fun t14_restoreViaQueryPurchases_runsVerifyThenStatusThenAiUsage_andRespectsServerBasePlan() = runTest(UnconfinedTestDispatcher()) {
+    fun t14_restoreViaQueryPurchases_omitsBasePlanIdAndAdoptsAuthoritativeServerBasePlan() = runTest(UnconfinedTestDispatcher()) {
         val gateway = FakePlayBillingGateway(
             existingPurchasesResult = Result.success(
                 listOf(
-                    // Restore sends auxiliary catalog basePlanId ("monthly") when Play Purchase omits it
+                    // Restore emits basePlanId = null because Google Play Purchase does not expose basePlanId
                     PlayPurchaseRecord(
                         purchaseToken = "tok-restored-real-annual",
                         productId = BillingCatalog.PRODUCT_ID_PREMIUM,
-                        basePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
+                        basePlanId = null,
                         purchaseState = PlayPurchaseState.PURCHASED,
                         isAcknowledged = true,
                     )
@@ -993,7 +995,7 @@ class Sprint4BBillingTest {
             },
             verifyHandler = { _, _, _ ->
                 eventOrder += "verify"
-                // Backend Developer API reveals the subscription is actually `annual`
+                // Backend Developer API reveals the subscription is `annual`
                 postVerifyStatus = sampleActiveStatus(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL)
                 Result.success(sampleActiveVerify(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL))
             },
@@ -1011,11 +1013,10 @@ class Sprint4BBillingTest {
         val state = controller.uiState.value
         assertTrue(state.hasActivePremium)
         assertEquals(PlanTier.PREMIUM, state.activePlanTier)
-        // Server authoritative basePlanId ("annual") overrides auxiliary ("monthly")
         assertEquals(BillingCatalog.BASE_PLAN_ANNUAL, state.activeBasePlanId)
         assertEquals(BillingFeedback.RestoreSuccess, state.feedback)
         assertEquals(listOf("verify", "status", "ai_usage"), eventOrder)
-        assertEquals(BillingCatalog.BASE_PLAN_MONTHLY, backend.verifyCalls.single().third)
+        assertNull("Restore must NOT pass synthetic basePlanId", backend.verifyCalls.single().third)
     }
 
     // =========================================================================
@@ -1034,8 +1035,9 @@ class Sprint4BBillingTest {
                 if (shouldFailVerify) {
                     Result.failure(BillingBackendException.NetworkError)
                 } else {
-                    serverStatus = sampleActiveStatus(basePlanId = basePlanId)
-                    Result.success(sampleActiveVerify(basePlanId = basePlanId))
+                    val resolvedPlan = basePlanId ?: BillingCatalog.BASE_PLAN_MONTHLY
+                    serverStatus = sampleActiveStatus(basePlanId = resolvedPlan)
+                    Result.success(sampleActiveVerify(basePlanId = resolvedPlan))
                 }
             },
         )
@@ -1203,5 +1205,371 @@ class Sprint4BBillingTest {
         val normalized = NormalizedSubscriptionState.fromStatusResponse(legacyStatus)
         assertEquals(PlanTier.HOMEBUYER_KIT, normalized.planTier)
         assertFalse(normalized.hasPremium)
+    }
+
+    // =========================================================================
+    // SPRINT 4C.3C — BILLING RESTORE, JSON PAYLOAD, COLD CALLBACKS & LIFECYCLE
+    // =========================================================================
+
+    private fun verifyJsonResponse(basePlanId: String, status: String = "active", entitled: Boolean = true): String = """
+        {
+          "ok": true,
+          "uid": "uid-test-4c3c",
+          "entitled": $entitled,
+          "acknowledged": true,
+          "plan": "${if (entitled) "PREMIUM" else "FREE"}",
+          "planTier": "${if (entitled) "PREMIUM" else "FREE"}",
+          "dailyAiLimit": ${if (entitled) 50 else 5},
+          "subscriptionStatus": "$status",
+          "cancelAtPeriodEnd": false,
+          "currentPeriodEnd": "2027-12-22T00:00:00Z",
+          "entitlements": {
+            "hasPremium": $entitled,
+            "dailyAiLimit": ${if (entitled) 50 else 5}
+          },
+          "googlePlaySubscription": {
+            "provider": "google_play",
+            "packageName": "com.aistudio.finantool.kxrvpm",
+            "productId": "finantool_premium",
+            "basePlanId": "$basePlanId",
+            "status": "$status",
+            "googlePlayState": "SUBSCRIPTION_STATE_ACTIVE",
+            "active": $entitled,
+            "autoRenewEnabled": true,
+            "cancelAtPeriodEnd": false,
+            "acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+            "expiryTime": "2027-12-22T00:00:00Z",
+            "currentPeriodEnd": "2027-12-22T00:00:00Z"
+          },
+          "source": "google_play_verify"
+        }
+    """.trimIndent()
+
+    @Test
+    fun t19_restoreMonthlyAndAnnual_serializeWithoutBasePlanIdAndAdoptServerBasePlan() = runTest {
+        val repo = buildRepo()
+
+        // 1. Restore monthly subscription -> JSON omits basePlanId, server resolves "monthly"
+        server.enqueue(MockResponse().setResponseCode(200).setBody(verifyJsonResponse(basePlanId = "monthly")))
+        val monthlyResult = repo.verifyPurchase(
+            purchaseToken = "tok-restore-opaque-001",
+            productId = BillingCatalog.PRODUCT_ID_PREMIUM,
+            basePlanId = null,
+        )
+        assertTrue(monthlyResult.isSuccess)
+        val monthlyNormalized = NormalizedSubscriptionState.fromVerifyResponse(monthlyResult.getOrThrow())
+        assertTrue(monthlyNormalized.hasPremium)
+        assertEquals(BillingCatalog.BASE_PLAN_MONTHLY, monthlyNormalized.basePlanId)
+
+        val monthlyReq = server.takeRequest()
+        val monthlyBody = monthlyReq.body.readUtf8()
+        assertTrue(monthlyBody.contains("\"purchaseToken\":\"tok-restore-opaque-001\""))
+        assertTrue(monthlyBody.contains("\"productId\":\"finantool_premium\""))
+        assertFalse("Restore JSON must omit basePlanId completely", monthlyBody.contains("basePlanId"))
+        assertFalse("Restore JSON must not synthesize monthly", monthlyBody.contains("monthly"))
+        assertFalse("Restore JSON must not synthesize annual", monthlyBody.contains("annual"))
+
+        // 2. Restore annual subscription -> JSON omits basePlanId, server resolves "annual"
+        server.enqueue(MockResponse().setResponseCode(200).setBody(verifyJsonResponse(basePlanId = "annual")))
+        val annualResult = repo.verifyPurchase(
+            purchaseToken = "tok-restore-opaque-002",
+            productId = BillingCatalog.PRODUCT_ID_PREMIUM,
+            basePlanId = null,
+        )
+        assertTrue(annualResult.isSuccess)
+        val annualNormalized = NormalizedSubscriptionState.fromVerifyResponse(annualResult.getOrThrow())
+        assertTrue(annualNormalized.hasPremium)
+        assertEquals(BillingCatalog.BASE_PLAN_ANNUAL, annualNormalized.basePlanId)
+
+        val annualReq = server.takeRequest()
+        val annualBody = annualReq.body.readUtf8()
+        assertTrue(annualBody.contains("\"purchaseToken\":\"tok-restore-opaque-002\""))
+        assertTrue(annualBody.contains("\"productId\":\"finantool_premium\""))
+        assertFalse("Restore JSON must omit basePlanId completely", annualBody.contains("basePlanId"))
+        assertFalse("Restore JSON must not synthesize monthly", annualBody.contains("monthly"))
+        assertFalse("Restore JSON must not synthesize annual", annualBody.contains("annual"))
+    }
+
+    @Test
+    fun t20_newMonthlyAndAnnualPurchases_serializeExactBasePlanId() = runTest {
+        val repo = buildRepo()
+
+        // New monthly purchase sends basePlanId = "monthly"
+        server.enqueue(MockResponse().setResponseCode(200).setBody(verifyJsonResponse(basePlanId = "monthly")))
+        val monthlyResult = repo.verifyPurchase("tok-new-monthly", BillingCatalog.PRODUCT_ID_PREMIUM, BillingCatalog.BASE_PLAN_MONTHLY)
+        assertTrue(monthlyResult.isSuccess)
+        val monthlyBody = server.takeRequest().body.readUtf8()
+        assertTrue(monthlyBody.contains("\"purchaseToken\":\"tok-new-monthly\""))
+        assertTrue(monthlyBody.contains("\"productId\":\"finantool_premium\""))
+        assertTrue(monthlyBody.contains("\"basePlanId\":\"monthly\""))
+
+        // New annual purchase sends basePlanId = "annual"
+        server.enqueue(MockResponse().setResponseCode(200).setBody(verifyJsonResponse(basePlanId = "annual")))
+        val annualResult = repo.verifyPurchase("tok-new-annual", BillingCatalog.PRODUCT_ID_PREMIUM, BillingCatalog.BASE_PLAN_ANNUAL)
+        assertTrue(annualResult.isSuccess)
+        val annualBody = server.takeRequest().body.readUtf8()
+        assertTrue(annualBody.contains("\"purchaseToken\":\"tok-new-annual\""))
+        assertTrue(annualBody.contains("\"productId\":\"finantool_premium\""))
+        assertTrue(annualBody.contains("\"basePlanId\":\"annual\""))
+    }
+
+    @Test
+    fun t21_billingRepository_acceptsNullBasePlanIdAndRejectsInvalidNonNullValues() = runTest {
+        val repo = buildRepo()
+
+        // Invalid non-null values rejected locally with zero network requests
+        val invalidWeekly = repo.verifyPurchase("tok-1", BillingCatalog.PRODUCT_ID_PREMIUM, "weekly").exceptionOrNull()
+        assertTrue(invalidWeekly is BillingBackendException.BadRequest)
+        assertEquals("INVALID_BASE_PLAN", (invalidWeekly as BillingBackendException.BadRequest).code)
+
+        val invalidBlank = repo.verifyPurchase("tok-2", BillingCatalog.PRODUCT_ID_PREMIUM, "   ").exceptionOrNull()
+        assertTrue(invalidBlank is BillingBackendException.BadRequest)
+        assertEquals("INVALID_BASE_PLAN", (invalidBlank as BillingBackendException.BadRequest).code)
+        assertEquals(0, server.requestCount)
+
+        // Null basePlanId IS accepted and hits backend cleanly
+        server.enqueue(MockResponse().setResponseCode(200).setBody(verifyJsonResponse(basePlanId = "annual")))
+        val validNull = repo.verifyPurchase("tok-3", BillingCatalog.PRODUCT_ID_PREMIUM, null)
+        assertTrue(validNull.isSuccess)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun t22_coldPendingAndCallbackDelivery_neverLabelsPurchaseAsMonthly() = runTest(UnconfinedTestDispatcher()) {
+        // 1. Cold callback (no active checkout in memory -> activeCheckoutBasePlanId == null)
+        val coldPurchased = resolveCallbackPurchaseRecord(
+            purchaseToken = "tok-cold-confirmed",
+            purchaseState = PlayPurchaseState.PURCHASED,
+            isAcknowledged = false,
+            activeCheckoutBasePlanId = null,
+            matchingPurchaseCount = 1,
+        )
+        assertNull("Cold callback must emit null basePlanId, never monthly", coldPurchased.basePlanId)
+
+        // 2. Cold PENDING delivery
+        val coldPending = resolveCallbackPurchaseRecord(
+            purchaseToken = "tok-cold-pending",
+            purchaseState = PlayPurchaseState.PENDING,
+            isAcknowledged = false,
+            activeCheckoutBasePlanId = null,
+            matchingPurchaseCount = 1,
+        )
+        assertNull("Cold PENDING callback must emit null basePlanId", coldPending.basePlanId)
+
+        // 3. Ambiguous multi-purchase callback must also omit basePlanId even if a checkout was in progress
+        val ambiguousCallback = resolveCallbackPurchaseRecord(
+            purchaseToken = "tok-ambiguous",
+            purchaseState = PlayPurchaseState.PURCHASED,
+            isAcknowledged = false,
+            activeCheckoutBasePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
+            matchingPurchaseCount = 2,
+        )
+        assertNull("Multi-purchase callback must emit null basePlanId", ambiguousCallback.basePlanId)
+
+        // 4. Single purchase matching active annual checkout preserves "annual"
+        val activeAnnual = resolveCallbackPurchaseRecord(
+            purchaseToken = "tok-active-annual",
+            purchaseState = PlayPurchaseState.PURCHASED,
+            isAcknowledged = false,
+            activeCheckoutBasePlanId = BillingCatalog.BASE_PLAN_ANNUAL,
+            matchingPurchaseCount = 1,
+        )
+        assertEquals(BillingCatalog.BASE_PLAN_ANNUAL, activeAnnual.basePlanId)
+
+        // 5. Controller receiving cold confirmed purchase verifies with null and adopts backend "annual"
+        val gateway = FakePlayBillingGateway()
+        var currentStatus = sampleFreeStatus()
+        val backend = FakeBillingBackendClient(
+            statusHandler = { Result.success(currentStatus) },
+            verifyHandler = { _, _, _ ->
+                currentStatus = sampleActiveStatus(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL)
+                Result.success(sampleActiveVerify(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL))
+            },
+        )
+        val controller = buildController(gateway = gateway, backend = backend, scope = backgroundScope)
+        gateway.emitUpdate(PlayPurchaseUpdate.PurchasesReceived(listOf(coldPurchased)))
+
+        assertNull(backend.verifyCalls.single().third)
+        assertTrue(controller.uiState.value.hasActivePremium)
+        assertEquals(BillingCatalog.BASE_PLAN_ANNUAL, controller.uiState.value.activeBasePlanId)
+    }
+
+    @Test
+    fun t23_restoreRetryAfterTransientError_preservesIsRestoreAndNullBasePlanId() = runTest(UnconfinedTestDispatcher()) {
+        val gateway = FakePlayBillingGateway(
+            existingPurchasesResult = Result.success(
+                listOf(
+                    PlayPurchaseRecord(
+                        purchaseToken = "tok-restore-retry-annual",
+                        productId = BillingCatalog.PRODUCT_ID_PREMIUM,
+                        basePlanId = null,
+                        purchaseState = PlayPurchaseState.PURCHASED,
+                        isAcknowledged = true,
+                    )
+                )
+            )
+        )
+        var failFirst = true
+        var serverStatus = sampleFreeStatus()
+        var aiRefreshCount = 0
+        val backend = FakeBillingBackendClient(
+            statusHandler = { Result.success(serverStatus) },
+            verifyHandler = { _, _, _ ->
+                if (failFirst) {
+                    Result.failure(BillingBackendException.GooglePlayApiError)
+                } else {
+                    serverStatus = sampleActiveStatus(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL)
+                    Result.success(sampleActiveVerify(basePlanId = BillingCatalog.BASE_PLAN_ANNUAL))
+                }
+            },
+        )
+        val controller = buildController(
+            gateway = gateway,
+            backend = backend,
+            onEntitlementUpdated = { aiRefreshCount++ },
+            autoRegisterOnInit = false,
+            scope = backgroundScope,
+        )
+
+        // Attempt 1: restore fails with 502 -> no Premium granted, retry enabled
+        controller.restorePurchases()
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertTrue(controller.uiState.value.canRetryVerification)
+        assertEquals(BillingFeedback.GooglePlayApiError, controller.uiState.value.feedback)
+        assertNull(backend.verifyCalls[0].third)
+
+        // Attempt 2: retry preserves isRestore = true and basePlanId = null
+        failFirst = false
+        controller.retryPendingVerification()
+
+        val state = controller.uiState.value
+        assertTrue(state.hasActivePremium)
+        assertEquals(PlanTier.PREMIUM, state.activePlanTier)
+        assertEquals(BillingCatalog.BASE_PLAN_ANNUAL, state.activeBasePlanId)
+        assertEquals(BillingFeedback.RestoreSuccess, state.feedback)
+        assertFalse(state.canRetryVerification)
+        assertEquals(2, backend.verifyCalls.size)
+        assertNull("Retry of restore must preserve null basePlanId", backend.verifyCalls[1].third)
+        assertEquals(1, aiRefreshCount)
+    }
+
+    @Test
+    fun t24_subscriptionLifecycleStates_gracePeriodOnHoldPausedExpiredAndCanceled() = runTest(UnconfinedTestDispatcher()) {
+        var currentStatus = sampleFreeStatus()
+        val backend = FakeBillingBackendClient(statusHandler = { Result.success(currentStatus) })
+        val controller = buildController(backend = backend, autoRegisterOnInit = false, scope = backgroundScope)
+
+        // 1. IN_GRACE_PERIOD -> Premium active while server entitles
+        currentStatus = sampleActiveStatus(
+            basePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
+            status = "in_grace_period",
+            googlePlayState = "SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
+            hasPremium = true,
+            autoRenewEnabled = true,
+        )
+        controller.refreshStatus()
+        assertTrue(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.PREMIUM, controller.uiState.value.activePlanTier)
+        assertEquals(SubscriptionLifecycleStatus.IN_GRACE_PERIOD, controller.uiState.value.subscriptionStatus)
+        assertEquals(50, controller.uiState.value.aiDailyLimit)
+
+        // 2. ON_HOLD -> NO Premium
+        currentStatus = sampleActiveStatus(
+            basePlanId = BillingCatalog.BASE_PLAN_MONTHLY,
+            status = "on_hold",
+            googlePlayState = "SUBSCRIPTION_STATE_ON_HOLD",
+            hasPremium = false,
+            autoRenewEnabled = true,
+        )
+        controller.refreshStatus()
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertEquals(SubscriptionLifecycleStatus.ON_HOLD, controller.uiState.value.subscriptionStatus)
+        assertEquals(5, controller.uiState.value.aiDailyLimit)
+
+        // 3. PAUSED -> NO Premium
+        currentStatus = sampleActiveStatus(
+            basePlanId = BillingCatalog.BASE_PLAN_ANNUAL,
+            status = "paused",
+            googlePlayState = "SUBSCRIPTION_STATE_PAUSED",
+            hasPremium = false,
+            autoRenewEnabled = false,
+        )
+        controller.refreshStatus()
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertEquals(SubscriptionLifecycleStatus.PAUSED, controller.uiState.value.subscriptionStatus)
+        assertEquals(5, controller.uiState.value.aiDailyLimit)
+
+        // 4. EXPIRED -> NO Premium
+        currentStatus = sampleActiveStatus(
+            basePlanId = BillingCatalog.BASE_PLAN_ANNUAL,
+            status = "expired",
+            googlePlayState = "SUBSCRIPTION_STATE_EXPIRED",
+            hasPremium = false,
+            autoRenewEnabled = false,
+        )
+        controller.refreshStatus()
+        assertFalse(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        assertEquals(SubscriptionLifecycleStatus.EXPIRED, controller.uiState.value.subscriptionStatus)
+        assertEquals(5, controller.uiState.value.aiDailyLimit)
+
+        // 5. CANCELED still active (cancelAtPeriodEnd=true, hasPremium=true) -> Premium until expiry
+        currentStatus = sampleActiveStatus(
+            basePlanId = BillingCatalog.BASE_PLAN_ANNUAL,
+            status = "canceled",
+            googlePlayState = "SUBSCRIPTION_STATE_CANCELED",
+            hasPremium = true,
+            cancelAtPeriodEnd = true,
+            autoRenewEnabled = false,
+            expiryIso = "2027-12-22T00:00:00Z",
+        )
+        controller.refreshStatus()
+        assertTrue(controller.uiState.value.hasActivePremium)
+        assertEquals(PlanTier.PREMIUM, controller.uiState.value.activePlanTier)
+        assertEquals(SubscriptionLifecycleStatus.CANCELED, controller.uiState.value.subscriptionStatus)
+        assertTrue(controller.uiState.value.cancelAtPeriodEnd)
+        assertFalse(controller.uiState.value.autoRenewEnabled)
+        assertEquals(50, controller.uiState.value.aiDailyLimit)
+    }
+
+    @Test
+    fun t25_httpErrorsDuringVerify_neverGrantPremiumInController() = runTest(UnconfinedTestDispatcher()) {
+        val errorCases = listOf(
+            BillingBackendException.BadRequest("INVALID_PAYLOAD"),
+            BillingBackendException.Unauthorized,
+            BillingBackendException.AppCheckFailed,
+            BillingBackendException.EmailNotVerified,
+            BillingBackendException.ObfuscatedAccountMismatch,
+            BillingBackendException.TokenAlreadyOwnedByOtherAccount,
+            BillingBackendException.GooglePlayApiError,
+            BillingBackendException.ServiceUnavailable,
+            BillingBackendException.Timeout,
+            BillingBackendException.NetworkError,
+            BillingBackendException.ServerError(500),
+        )
+        for (error in errorCases) {
+            val gateway = FakePlayBillingGateway()
+            val backend = FakeBillingBackendClient(
+                verifyHandler = { _, _, _ -> Result.failure(error) },
+            )
+            val controller = buildController(gateway = gateway, backend = backend, scope = backgroundScope)
+            gateway.emitUpdate(
+                PlayPurchaseUpdate.PurchasesReceived(
+                    listOf(
+                        PlayPurchaseRecord(
+                            purchaseToken = "tok-err-${error.javaClass.simpleName}",
+                            productId = BillingCatalog.PRODUCT_ID_PREMIUM,
+                            basePlanId = BillingCatalog.BASE_PLAN_ANNUAL,
+                            purchaseState = PlayPurchaseState.PURCHASED,
+                        )
+                    )
+                )
+            )
+            assertFalse("Error ${error.javaClass.simpleName} must never grant Premium", controller.uiState.value.hasActivePremium)
+            assertEquals(PlanTier.FREE, controller.uiState.value.activePlanTier)
+        }
     }
 }

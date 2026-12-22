@@ -135,7 +135,7 @@ interface AiChatClient {
     val isConfigured: Boolean
     fun isEmailVerified(): Boolean
     suspend fun fetchUsage(): Result<AssistantUsageResponse>
-    suspend fun updateConsent(granted: Boolean): Result<AssistantConsentResponse>
+    suspend fun updateConsent(accepted: Boolean): Result<AssistantConsentResponse>
     suspend fun sendChatMessage(request: AiChatRequestPayload): Result<AiChatResult>
 }
 
@@ -187,12 +187,12 @@ class AiAssistantRepository(
         }
     }
 
-    override suspend fun updateConsent(granted: Boolean): Result<AssistantConsentResponse> {
+    override suspend fun updateConsent(accepted: Boolean): Result<AssistantConsentResponse> {
         val service = api ?: return Result.failure(AiBackendException.BackendNotConfigured)
         if (!configured) return Result.failure(AiBackendException.BackendNotConfigured)
         val body = AssistantConsentRequest(
-            granted = granted,
-            consentVersion = AiUsagePolicy.CONSENT_VERSION,
+            accepted = accepted,
+            policyVersion = AiUsagePolicy.CONSENT_VERSION,
         )
         return executeWithAuthRetry { bearer, appCheck ->
             service.updateAssistantConsent(

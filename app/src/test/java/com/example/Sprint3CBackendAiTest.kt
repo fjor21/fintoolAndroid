@@ -136,8 +136,8 @@ class Sprint3CBackendAiTest {
                 planTier = "FREE",
                 entitlements = BackendEntitlementsDto(hasPremium = false, dailyAiLimit = 5),
                 consent = AssistantConsentStateDto(
-                    granted = true,
-                    version = AiUsagePolicy.CONSENT_VERSION,
+                    accepted = true,
+                    policyVersion = AiUsagePolicy.CONSENT_VERSION,
                     updatedAt = "2026-12-22T10:00:00Z",
                 ),
                 usage = AssistantUsageDetailsDto(
@@ -152,7 +152,14 @@ class Sprint3CBackendAiTest {
             )
         ),
         var consentResult: Result<AssistantConsentResponse> = Result.success(
-            AssistantConsentResponse(granted = true, consentVersion = AiUsagePolicy.CONSENT_VERSION)
+            AssistantConsentResponse(
+                ok = true,
+                consent = AssistantConsentStateDto(
+                    accepted = true,
+                    policyVersion = AiUsagePolicy.CONSENT_VERSION,
+                    updatedAt = "2026-12-22T10:00:00Z",
+                ),
+            )
         ),
         var chatHandler: suspend (AiChatRequestPayload) -> Result<AiChatResult> = {
             Result.success(
@@ -184,8 +191,8 @@ class Sprint3CBackendAiTest {
             return usageResult
         }
 
-        override suspend fun updateConsent(granted: Boolean): Result<AssistantConsentResponse> {
-            consentCalls.add(granted)
+        override suspend fun updateConsent(accepted: Boolean): Result<AssistantConsentResponse> {
+            consentCalls.add(accepted)
             return consentResult
         }
 
@@ -246,8 +253,8 @@ class Sprint3CBackendAiTest {
                     "dailyAiLimit": 50
                   },
                   "consent": {
-                    "granted": true,
-                    "version": "2026-12-v1",
+                    "accepted": true,
+                    "policyVersion": "2026-12-v1",
                     "updatedAt": "2026-12-22T09:00:00Z"
                   },
                   "usage": {
@@ -273,7 +280,9 @@ class Sprint3CBackendAiTest {
         assertEquals("uid-premium-1", body.uid)
         assertTrue(body.assistantEnabled)
         assertEquals("PREMIUM", body.planTier)
-        assertEquals(true, body.consent?.granted)
+        assertEquals(true, body.consent?.accepted)
+        assertEquals("2026-12-v1", body.consent?.policyVersion)
+        assertEquals("2026-12-22T09:00:00Z", body.consent?.updatedAt)
         assertEquals("2026-12-22", body.usage?.dateKey)
         assertEquals(12, body.usage?.usedToday)
         assertEquals(1, body.usage?.reservedToday)
@@ -289,32 +298,112 @@ class Sprint3CBackendAiTest {
     }
 
     @Test
-    fun repository_updateConsent_sendsVersionAndParsesGrantedState() = runTest {
+    fun repository_fetchUsage_readsConsentAcceptedFalseCorrectly() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """
                 {
-                  "granted": true,
-                  "consentVersion": "${AiUsagePolicy.CONSENT_VERSION}",
-                  "updatedAtUtc": "2026-12-22T10:00:00Z"
+                  "ok": true,
+                  "uid": "uid-free-1",
+                  "assistantEnabled": true,
+                  "planTier": "FREE",
+                  "entitlements": {
+                    "hasPremium": false,
+                    "dailyAiLimit": 5
+                  },
+                  "consent": {
+                    "accepted": false,
+                    "policyVersion": "${AiUsagePolicy.CONSENT_VERSION}",
+                    "updatedAt": "2026-12-22T08:30:00Z"
+                  },
+                  "usage": {
+                    "dateKey": "2026-12-22",
+                    "planTier": "FREE",
+                    "dailyLimit": 5,
+                    "usedToday": 0,
+                    "reservedToday": 0,
+                    "remainingToday": 5,
+                    "resetAt": "2026-12-23T00:00:00Z"
+                  }
                 }
                 """.trimIndent()
             )
         )
 
         val repo = buildRepo()
-        val result = repo.updateConsent(true)
-        assertTrue(result.isSuccess)
-        assertTrue(result.getOrThrow().granted)
+        val body = repo.fetchUsage().getOrThrow()
+        assertEquals(false, body.consent?.accepted)
+        assertEquals(AiUsagePolicy.CONSENT_VERSION, body.consent?.policyVersion)
+        assertEquals("2026-12-22T08:30:00Z", body.consent?.updatedAt)
+    }
 
-        val req = server.takeRequest()
-        assertEquals("POST", req.method)
-        assertEquals("/api/v1/assistant/consent", req.path)
-        assertEquals("Bearer id-token-v1", req.getHeader(HEADER_AUTHORIZATION))
-        assertEquals("appcheck-v1", req.getHeader(HEADER_APP_CHECK))
-        val reqBody = req.body.readUtf8()
-        assertTrue(reqBody.contains("\"granted\":true"))
-        assertTrue(reqBody.contains(AiUsagePolicy.CONSENT_VERSION))
+    @Test
+    fun repository_updateConsent_serializesExactAcceptedAndPolicyVersion_andNeverLegacyFields() = runTest {
+        // Case 1: Acceptance with nested `consent` response
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "ok": true,
+                  "uid": "uid-1",
+                  "consent": {
+                    "accepted": true,
+                    "policyVersion": "${AiUsagePolicy.CONSENT_VERSION}",
+                    "updatedAt": "2026-12-22T10:00:00Z"
+                  }
+                }
+                """.trimIndent()
+            )
+        )
+        // Case 2: Revocation with top-level response
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "ok": true,
+                  "accepted": false,
+                  "policyVersion": "${AiUsagePolicy.CONSENT_VERSION}",
+                  "updatedAt": "2026-12-22T10:05:00Z"
+                }
+                """.trimIndent()
+            )
+        )
+
+        val repo = buildRepo()
+
+        val acceptResult = repo.updateConsent(true)
+        assertTrue(acceptResult.isSuccess)
+        val acceptResp = acceptResult.getOrThrow()
+        assertEquals(true, acceptResp.resolvedAccepted)
+        assertEquals(AiUsagePolicy.CONSENT_VERSION, acceptResp.resolvedPolicyVersion)
+        assertEquals("2026-12-22T10:00:00Z", acceptResp.resolvedUpdatedAt)
+
+        val acceptReq = server.takeRequest()
+        assertEquals("POST", acceptReq.method)
+        assertEquals("/api/v1/assistant/consent", acceptReq.path)
+        assertEquals("Bearer id-token-v1", acceptReq.getHeader(HEADER_AUTHORIZATION))
+        assertEquals("appcheck-v1", acceptReq.getHeader(HEADER_APP_CHECK))
+        val acceptJson = acceptReq.body.readUtf8()
+        assertTrue(acceptJson.contains("\"accepted\":true"))
+        assertTrue(acceptJson.contains("\"policyVersion\":\"${AiUsagePolicy.CONSENT_VERSION}\""))
+        assertFalse("Legacy field granted must never be serialized", acceptJson.contains("\"granted\""))
+        assertFalse("Legacy field consentVersion must never be serialized", acceptJson.contains("\"consentVersion\""))
+        assertFalse("Legacy field version must never be serialized", acceptJson.contains("\"version\""))
+
+        val revokeResult = repo.updateConsent(false)
+        assertTrue(revokeResult.isSuccess)
+        val revokeResp = revokeResult.getOrThrow()
+        assertEquals(false, revokeResp.resolvedAccepted)
+        assertEquals(AiUsagePolicy.CONSENT_VERSION, revokeResp.resolvedPolicyVersion)
+        assertEquals("2026-12-22T10:05:00Z", revokeResp.resolvedUpdatedAt)
+
+        val revokeReq = server.takeRequest()
+        val revokeJson = revokeReq.body.readUtf8()
+        assertTrue(revokeJson.contains("\"accepted\":false"))
+        assertTrue(revokeJson.contains("\"policyVersion\":\"${AiUsagePolicy.CONSENT_VERSION}\""))
+        assertFalse("Legacy field granted must never be serialized", revokeJson.contains("\"granted\""))
+        assertFalse("Legacy field consentVersion must never be serialized", revokeJson.contains("\"consentVersion\""))
+        assertFalse("Legacy field version must never be serialized", revokeJson.contains("\"version\""))
     }
 
     @Test
@@ -619,7 +708,11 @@ class Sprint3CBackendAiTest {
                     ok = true,
                     assistantEnabled = true,
                     planTier = "FREE",
-                    consent = AssistantConsentStateDto(granted = false),
+                    consent = AssistantConsentStateDto(
+                        accepted = false,
+                        policyVersion = AiUsagePolicy.CONSENT_VERSION,
+                        updatedAt = "2026-12-22T09:00:00Z",
+                    ),
                     usage = AssistantUsageDetailsDto(
                         dateKey = "2026-12-22",
                         planTier = "FREE",
@@ -643,16 +736,17 @@ class Sprint3CBackendAiTest {
     }
 
     @Test
-    fun controller_acceptAndDeclineConsent_syncsWithBackendAndNeverFakesSuccess() = runTest(UnconfinedTestDispatcher()) {
+    fun controller_acceptAndRevokeConsent_syncsWithBackendAndNeverFakesSuccessOnNetworkError() = runTest(UnconfinedTestDispatcher()) {
         val events = mutableListOf<SnackbarEvent>()
         val consentStore = FakeAiConsentStore(AiConsentStatus.UNKNOWN)
+        var currentUsageConsent: AssistantConsentStateDto? = null
         val client = FakeAiChatClient(
             usageResult = Result.success(
                 AssistantUsageResponse(
                     ok = true,
                     assistantEnabled = true,
                     planTier = "FREE",
-                    consent = null,
+                    consent = currentUsageConsent,
                     usage = AssistantUsageDetailsDto(dailyLimit = 5, usedToday = 0, remainingToday = 5),
                 )
             ),
@@ -660,21 +754,153 @@ class Sprint3CBackendAiTest {
         )
         val controller = createController(client, consentStore = consentStore, events = events, scope = this)
 
-        // Failure must NOT mark consent GRANTED
+        // 1. Network failure on acceptance must NOT mark consent GRANTED
         controller.setConsent(true)
         assertEquals(AiConsentStatus.UNKNOWN, controller.consentState.value)
         assertEquals(AiConsentStatus.UNKNOWN, consentStore.getConsent())
         assertTrue(events.contains(SnackbarEvent.AiConsentSyncFailed))
 
-        // Success DOES mark consent GRANTED and refreshes usage
+        // 2. Acceptance succeeds and refreshes usage
         val usageBefore = client.usageCallCount
+        currentUsageConsent = AssistantConsentStateDto(
+            accepted = true,
+            policyVersion = AiUsagePolicy.CONSENT_VERSION,
+            updatedAt = "2026-12-22T10:00:00Z",
+        )
+        client.usageResult = Result.success(
+            AssistantUsageResponse(
+                ok = true,
+                assistantEnabled = true,
+                planTier = "FREE",
+                consent = currentUsageConsent,
+                usage = AssistantUsageDetailsDto(dailyLimit = 5, usedToday = 0, remainingToday = 5),
+            )
+        )
         client.consentResult = Result.success(
-            AssistantConsentResponse(granted = true, consentVersion = AiUsagePolicy.CONSENT_VERSION)
+            AssistantConsentResponse(
+                ok = true,
+                consent = currentUsageConsent,
+            )
         )
         controller.setConsent(true)
         assertEquals(AiConsentStatus.GRANTED, controller.consentState.value)
         assertEquals(AiConsentStatus.GRANTED, consentStore.getConsent())
         assertTrue(client.usageCallCount > usageBefore)
+
+        // 3. Network failure on revocation must NOT fake DECLINED locally
+        client.consentResult = Result.failure(AiBackendException.NetworkError)
+        controller.setConsent(false)
+        assertEquals(AiConsentStatus.GRANTED, controller.consentState.value)
+        assertEquals(AiConsentStatus.GRANTED, consentStore.getConsent())
+
+        // 4. Successful revocation moves to DECLINED and blocks subsequent chat
+        val revokedConsent = AssistantConsentStateDto(
+            accepted = false,
+            policyVersion = AiUsagePolicy.CONSENT_VERSION,
+            updatedAt = "2026-12-22T10:05:00Z",
+        )
+        client.usageResult = Result.success(
+            AssistantUsageResponse(
+                ok = true,
+                assistantEnabled = true,
+                planTier = "FREE",
+                consent = revokedConsent,
+                usage = AssistantUsageDetailsDto(dailyLimit = 5, usedToday = 0, remainingToday = 5),
+            )
+        )
+        client.consentResult = Result.success(
+            AssistantConsentResponse(ok = true, consent = revokedConsent)
+        )
+        controller.setConsent(false)
+        assertEquals(AiConsentStatus.DECLINED, controller.consentState.value)
+        assertEquals(AiConsentStatus.DECLINED, consentStore.getConsent())
+
+        controller.sendMessage("¿Puedes analizar mi hipoteca?", "MORTGAGE", "es", emptyList(), sampleContext())
+        assertTrue(client.chatRequests.isEmpty())
+        assertTrue(events.contains(SnackbarEvent.AiConsentRequired))
+    }
+
+    @Test
+    fun controller_serverConsentOverwritesStaleLocalCache() = runTest(UnconfinedTestDispatcher()) {
+        // Local DataStore falsely caches GRANTED while server reports accepted=false
+        val staleStore = FakeAiConsentStore(AiConsentStatus.GRANTED)
+        val client = FakeAiChatClient(
+            usageResult = Result.success(
+                AssistantUsageResponse(
+                    ok = true,
+                    assistantEnabled = true,
+                    planTier = "FREE",
+                    consent = AssistantConsentStateDto(
+                        accepted = false,
+                        policyVersion = AiUsagePolicy.CONSENT_VERSION,
+                        updatedAt = "2026-12-22T11:00:00Z",
+                    ),
+                    usage = AssistantUsageDetailsDto(dailyLimit = 5, usedToday = 0, remainingToday = 5),
+                )
+            )
+        )
+        val controller = createController(client, consentStore = staleStore, scope = this)
+
+        assertEquals(AiConsentStatus.DECLINED, controller.consentState.value)
+        assertEquals(AiConsentStatus.DECLINED, staleStore.getConsent())
+        controller.sendMessage("Hola", "GENERAL", "es", emptyList(), sampleContext())
+        assertTrue(client.chatRequests.isEmpty())
+    }
+
+    @Test
+    fun controller_simulatedReinstall_recoversConsentFromServer() = runTest(UnconfinedTestDispatcher()) {
+        // Fresh DataStore after app reinstall starts UNKNOWN
+        val freshStore = FakeAiConsentStore(AiConsentStatus.UNKNOWN)
+        val client = FakeAiChatClient(
+            usageResult = Result.success(
+                AssistantUsageResponse(
+                    ok = true,
+                    assistantEnabled = true,
+                    planTier = "FREE",
+                    consent = AssistantConsentStateDto(
+                        accepted = true,
+                        policyVersion = AiUsagePolicy.CONSENT_VERSION,
+                        updatedAt = "2026-12-20T09:00:00Z",
+                    ),
+                    usage = AssistantUsageDetailsDto(dailyLimit = 5, usedToday = 1, remainingToday = 4),
+                )
+            )
+        )
+        val controller = createController(client, consentStore = freshStore, scope = this)
+
+        assertEquals(AiConsentStatus.GRANTED, controller.consentState.value)
+        assertEquals(AiConsentStatus.GRANTED, freshStore.getConsent())
+    }
+
+    @Test
+    fun controller_outdatedPolicyVersion_requiresNewConsentAndOverwritesLocalCache() = runTest(UnconfinedTestDispatcher()) {
+        val events = mutableListOf<SnackbarEvent>()
+        val staleStore = FakeAiConsentStore(AiConsentStatus.GRANTED)
+        val client = FakeAiChatClient(
+            usageResult = Result.success(
+                AssistantUsageResponse(
+                    ok = true,
+                    assistantEnabled = true,
+                    planTier = "FREE",
+                    consent = AssistantConsentStateDto(
+                        accepted = true,
+                        policyVersion = "2025-01-v1", // Outdated policy version
+                        updatedAt = "2025-02-01T09:00:00Z",
+                    ),
+                    usage = AssistantUsageDetailsDto(dailyLimit = 5, usedToday = 0, remainingToday = 5),
+                )
+            )
+        )
+        val controller = createController(client, consentStore = staleStore, events = events, scope = this)
+
+        // Outdated version MUST NOT be accepted as GRANTED
+        assertEquals(AiConsentStatus.UNKNOWN, controller.consentState.value)
+        assertEquals(AiConsentStatus.UNKNOWN, staleStore.getConsent())
+
+        // Sending a chat message is blocked until user re-accepts current policyVersion
+        controller.sendMessage("Resumen de gastos", "BUDGET", "es", emptyList(), sampleContext())
+        assertTrue(client.chatRequests.isEmpty())
+        assertTrue(events.contains(SnackbarEvent.AiConsentRequired))
     }
 
     @Test
@@ -686,7 +912,11 @@ class Sprint3CBackendAiTest {
                     ok = true,
                     assistantEnabled = true,
                     planTier = "FREE",
-                    consent = AssistantConsentStateDto(granted = true),
+                    consent = AssistantConsentStateDto(
+                        accepted = true,
+                        policyVersion = AiUsagePolicy.CONSENT_VERSION,
+                        updatedAt = "2026-12-22T09:00:00Z",
+                    ),
                     usage = AssistantUsageDetailsDto(
                         dateKey = "2026-12-22",
                         planTier = "FREE",

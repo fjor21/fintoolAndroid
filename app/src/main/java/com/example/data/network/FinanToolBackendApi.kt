@@ -74,8 +74,8 @@ data class BackendEntitlementsDto(
 
 @JsonClass(generateAdapter = true)
 data class AssistantConsentStateDto(
-    val granted: Boolean? = null,
-    val version: String? = null,
+    val accepted: Boolean? = null,
+    val policyVersion: String? = null,
     val updatedAt: String? = null,
 )
 
@@ -90,7 +90,7 @@ data class AssistantUsageDetailsDto(
     val resetAt: String = "",
 )
 
-/** Real Sprint 4C.1 contract for `GET /api/v1/assistant/usage`. */
+/** Real Sprint 4C.3A contract for `GET /api/v1/assistant/usage`. */
 @JsonClass(generateAdapter = true)
 data class AssistantUsageResponse(
     val ok: Boolean = false,
@@ -102,18 +102,36 @@ data class AssistantUsageResponse(
     val usage: AssistantUsageDetailsDto? = null,
 )
 
+/** Real Sprint 4C.3A request contract for `POST /api/v1/assistant/consent`. */
 @JsonClass(generateAdapter = true)
 data class AssistantConsentRequest(
-    val granted: Boolean,
-    val consentVersion: String,
+    val accepted: Boolean,
+    val policyVersion: String,
 )
 
+/**
+ * Real Sprint 4C.3A response contract for `POST /api/v1/assistant/consent`.
+ * Supports both nested `consent: { accepted, policyVersion, updatedAt }` and top-level
+ * `{ ok, accepted, policyVersion, updatedAt }` without using deprecated `granted`/`version` fields.
+ */
 @JsonClass(generateAdapter = true)
 data class AssistantConsentResponse(
-    val granted: Boolean = false,
-    val consentVersion: String? = null,
-    val updatedAtUtc: String? = null,
-)
+    val ok: Boolean? = null,
+    val uid: String? = null,
+    val consent: AssistantConsentStateDto? = null,
+    val accepted: Boolean? = null,
+    val policyVersion: String? = null,
+    val updatedAt: String? = null,
+) {
+    val resolvedAccepted: Boolean?
+        get() = consent?.accepted ?: accepted
+
+    val resolvedPolicyVersion: String?
+        get() = consent?.policyVersion ?: policyVersion
+
+    val resolvedUpdatedAt: String?
+        get() = consent?.updatedAt ?: updatedAt
+}
 
 @JsonClass(generateAdapter = true)
 data class AssistantHistoryTurnDto(
@@ -211,7 +229,7 @@ data class AssistantApiErrorBody(
 data class PlayVerifyPurchaseRequest(
     val purchaseToken: String,
     val productId: String,
-    val basePlanId: String,
+    val basePlanId: String? = null,
 )
 
 /**

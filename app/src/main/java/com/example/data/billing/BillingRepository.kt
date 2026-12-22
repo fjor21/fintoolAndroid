@@ -48,7 +48,7 @@ interface BillingBackendClient {
     suspend fun verifyPurchase(
         purchaseToken: String,
         productId: String,
-        basePlanId: String,
+        basePlanId: String? = null,
     ): Result<PlayVerifyPurchaseResponse>
 }
 
@@ -102,16 +102,21 @@ class BillingRepository(
     override suspend fun verifyPurchase(
         purchaseToken: String,
         productId: String,
-        basePlanId: String,
+        basePlanId: String?,
     ): Result<PlayVerifyPurchaseResponse> {
         val service = api ?: return Result.failure(BillingBackendException.BackendNotConfigured)
         if (!configured) return Result.failure(BillingBackendException.BackendNotConfigured)
         if (purchaseToken.isBlank()) {
             return Result.failure(BillingBackendException.BadRequest("EMPTY_PURCHASE_TOKEN"))
         }
-        val normalizedBasePlan = basePlanId.trim().lowercase(Locale.ROOT)
-        if (normalizedBasePlan !in BillingCatalog.ALLOWED_BASE_PLANS) {
-            return Result.failure(BillingBackendException.BadRequest("INVALID_BASE_PLAN"))
+        val normalizedBasePlan: String? = if (basePlanId == null) {
+            null
+        } else {
+            val candidate = basePlanId.trim().lowercase(Locale.ROOT)
+            if (candidate !in BillingCatalog.ALLOWED_BASE_PLANS) {
+                return Result.failure(BillingBackendException.BadRequest("INVALID_BASE_PLAN"))
+            }
+            candidate
         }
 
         val request = PlayVerifyPurchaseRequest(
