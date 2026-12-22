@@ -1,0 +1,249 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMonthKey(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function isValidRegion(val) {
+      return val in [
+        'MADRID', 'CATALUNYA', 'ANDALUCIA', 'VALENCIA', 'PAIS_VASCO',
+        'GALICIA', 'CASTILLA_LEON', 'CASTILLA_LA_MANCHA', 'CANARIAS',
+        'BALEARES', 'ARAGON', 'ASTURIAS', 'MURCIA', 'NAVARRA',
+        'CANTABRIA', 'EXTREMADURA', 'LA_RIOJA'
+      ];
+    }
+
+    function isValidPlanTier(val) {
+      return val in ['FREE', 'PREMIUM', 'HOMEBUYER_KIT', 'BUNDLE'];
+    }
+
+    function isValidTxCategory(val) {
+      return val in [
+        'SALARY', 'FREELANCE', 'RENTAL_INCOME', 'INVESTMENTS', 'OTHER_INCOME',
+        'HOUSING', 'GROCERIES', 'TRANSPORT', 'DINING', 'UTILITIES',
+        'HEALTH', 'ENTERTAINMENT', 'SHOPPING', 'SUBSCRIPTIONS',
+        'EDUCATION', 'SAVINGS_TRANSFER', 'OTHER_EXPENSE'
+      ];
+    }
+
+    function isValidGoalType(val) {
+      return val in ['EMERGENCY_FUND', 'HOME_DEPOSIT', 'TRAVEL', 'RETIREMENT', 'EDUCATION', 'CUSTOM'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        data.monthlyIncomeEur is number && data.monthlyIncomeEur >= 0 && data.monthlyIncomeEur <= 1000000 &&
+        isValidRegion(data.preferredRegion) &&
+        isValidPlanTier(data.planTier) &&
+        data.emergencyFundMonths is int && data.emergencyFundMonths >= 1 && data.emergencyFundMonths <= 24 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.amountEur is number && data.amountEur > 0 && data.amountEur <= 10000000 &&
+        data.type in ['INCOME', 'EXPENSE'] &&
+        isValidTxCategory(data.category) &&
+        isValidMonthKey(data.monthKey) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBudget(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        isValidTxCategory(data.category) &&
+        isValidMonthKey(data.monthKey) &&
+        data.limitEur is number && data.limitEur > 0 && data.limitEur <= 1000000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavingsGoal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidGoalType(data.goalType) &&
+        data.targetEur is number && data.targetEur > 0 && data.targetEur <= 10000000 &&
+        data.currentEur is number && data.currentEur >= 0 && data.currentEur <= 10000000 &&
+        data.monthlyContributionEur is number && data.monthlyContributionEur >= 0 && data.monthlyContributionEur <= 1000000 &&
+        data.expectedAnnualReturnPct is number && data.expectedAnnualReturnPct >= 0 && data.expectedAnnualReturnPct <= 30 &&
+        data.targetMonths is int && data.targetMonths >= 1 && data.targetMonths <= 600 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMortgageScenario(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.propertyPriceEur is number && data.propertyPriceEur >= 10000 && data.propertyPriceEur <= 20000000 &&
+        data.downPaymentEur is number && data.downPaymentEur >= 0 && data.downPaymentEur <= data.propertyPriceEur &&
+        data.annualInterestPct is number && data.annualInterestPct >= 0 && data.annualInterestPct <= 20 &&
+        data.durationYears is int && data.durationYears >= 1 && data.durationYears <= 40 &&
+        data.rateType in ['FIXED', 'VARIABLE', 'MIXED'] &&
+        isValidRegion(data.region) &&
+        data.propertyCondition in ['NEW_BUILD', 'RESALE'] &&
+        data.monthlyIncomeEur is number && data.monthlyIncomeEur >= 0 && data.monthlyIncomeEur <= 1000000 &&
+        data.existingDebtEur is number && data.existingDebtEur >= 0 && data.existingDebtEur <= 1000000 &&
+        data.youngBuyerDiscount is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAiMessage(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.role in ['USER', 'MODEL'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 12000 &&
+        (!('contextTag' in data) || (data.contextTag is string && data.contextTag.size() <= 40)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'monthlyIncomeEur', 'preferredRegion', 'planTier', 'emergencyFundMonths', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'monthlyIncomeEur', 'preferredRegion', 'planTier', 'emergencyFundMonths', 'createdAt', 'updatedAt']) &&
+        incoming().planTier == 'FREE' &&
+        isValidUserProfile(incoming(), userId);
+
+      // Clients cannot self-upgrade planTier; requires verified Play Billing server update.
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().planTier == existing().planTier &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'monthlyIncomeEur', 'preferredRegion', 'emergencyFundMonths', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /transactions/{txId} {
+        allow get: if isOwner(userId) && isValidId(txId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(txId) &&
+          incoming().keys().hasAll(['userId', 'title', 'amountEur', 'type', 'category', 'monthKey', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'amountEur', 'type', 'category', 'monthKey', 'note', 'createdAt', 'updatedAt']) &&
+          isValidTransaction(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(txId) &&
+          isValidTransaction(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amountEur', 'type', 'category', 'monthKey', 'note', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(txId);
+      }
+
+      match /budgets/{budgetId} {
+        allow get: if isOwner(userId) && isValidId(budgetId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(budgetId) &&
+          incoming().keys().hasAll(['userId', 'category', 'monthKey', 'limitEur', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'category', 'monthKey', 'limitEur', 'createdAt', 'updatedAt']) &&
+          isValidBudget(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(budgetId) &&
+          isValidBudget(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'monthKey', 'limitEur', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(budgetId);
+      }
+
+      match /savingsGoals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(goalId) &&
+          incoming().keys().hasAll(['userId', 'name', 'goalType', 'targetEur', 'currentEur', 'monthlyContributionEur', 'expectedAnnualReturnPct', 'targetMonths', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'goalType', 'targetEur', 'currentEur', 'monthlyContributionEur', 'expectedAnnualReturnPct', 'targetMonths', 'createdAt', 'updatedAt']) &&
+          isValidSavingsGoal(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(goalId) &&
+          isValidSavingsGoal(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'goalType', 'targetEur', 'currentEur', 'monthlyContributionEur', 'expectedAnnualReturnPct', 'targetMonths', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      match /mortgageScenarios/{scenarioId} {
+        allow get: if isOwner(userId) && isValidId(scenarioId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(scenarioId) &&
+          incoming().keys().hasAll(['userId', 'label', 'propertyPriceEur', 'downPaymentEur', 'annualInterestPct', 'durationYears', 'rateType', 'region', 'propertyCondition', 'monthlyIncomeEur', 'existingDebtEur', 'youngBuyerDiscount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'label', 'propertyPriceEur', 'downPaymentEur', 'annualInterestPct', 'durationYears', 'rateType', 'region', 'propertyCondition', 'monthlyIncomeEur', 'existingDebtEur', 'youngBuyerDiscount', 'createdAt', 'updatedAt']) &&
+          isValidMortgageScenario(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(scenarioId) &&
+          isValidMortgageScenario(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['label', 'propertyPriceEur', 'downPaymentEur', 'annualInterestPct', 'durationYears', 'rateType', 'region', 'propertyCondition', 'monthlyIncomeEur', 'existingDebtEur', 'youngBuyerDiscount', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(scenarioId);
+      }
+
+      match /aiMessages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(messageId) &&
+          incoming().keys().hasAll(['userId', 'role', 'content', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'role', 'content', 'contextTag', 'createdAt', 'updatedAt']) &&
+          isValidAiMessage(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+    }
+  }
+}

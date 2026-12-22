@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user financial profile and preferences stored under /users/{userId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in dashboard greeting." },
+        "email": { "type": "string", "description": "Optional owner email (strictly isolated to owner)." },
+        "monthlyIncomeEur": { "type": "number", "description": "Configured baseline monthly net income in EUR." },
+        "preferredRegion": {
+          "type": "string",
+          "enum": ["MADRID", "CATALUNYA", "ANDALUCIA", "VALENCIA", "PAIS_VASCO", "GALICIA", "CASTILLA_LEON", "CASTILLA_LA_MANCHA", "CANARIAS", "BALEARES", "ARAGON", "ASTURIAS", "MURCIA", "NAVARRA", "CANTABRIA", "EXTREMADURA", "LA_RIOJA"],
+          "description": "Spanish autonomous community code for ITP/AJD tax estimates."
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["FREE", "PREMIUM", "HOMEBUYER_KIT", "BUNDLE"],
+          "description": "Entitlement tier (read-only from client updates; requires Play Billing server verification)."
+        },
+        "emergencyFundMonths": { "type": "integer", "description": "Target emergency fund runway in months (1-24)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "monthlyIncomeEur", "preferredRegion", "planTier", "emergencyFundMonths", "createdAt", "updatedAt"]
+    },
+    "FinancialTransaction": {
+      "title": "FinancialTransaction",
+      "description": "Single income or expense entry owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Merchant or description." },
+        "amountEur": { "type": "number", "description": "Positive transaction amount in EUR." },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"], "description": "Transaction direction." },
+        "category": { "type": "string", "description": "Category enum key." },
+        "monthKey": { "type": "string", "description": "Accounting month in YYYY-MM format." },
+        "note": { "type": "string", "description": "Optional note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "title", "amountEur", "type", "category", "monthKey", "createdAt", "updatedAt"]
+    },
+    "CategoryBudget": {
+      "title": "CategoryBudget",
+      "description": "Monthly spending cap for an expense category.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "category": { "type": "string", "description": "Expense category key." },
+        "monthKey": { "type": "string", "description": "Month key in YYYY-MM format." },
+        "limitEur": { "type": "number", "description": "Monthly limit in EUR." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "category", "monthKey", "limitEur", "createdAt", "updatedAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Savings target with contribution and compounding projection parameters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Goal name." },
+        "goalType": {
+          "type": "string",
+          "enum": ["EMERGENCY_FUND", "HOME_DEPOSIT", "TRAVEL", "RETIREMENT", "EDUCATION", "CUSTOM"],
+          "description": "Goal category."
+        },
+        "targetEur": { "type": "number", "description": "Target savings amount in EUR." },
+        "currentEur": { "type": "number", "description": "Amount already saved in EUR." },
+        "monthlyContributionEur": { "type": "number", "description": "Recurring monthly deposit in EUR." },
+        "expectedAnnualReturnPct": { "type": "number", "description": "Projected annual yield percentage (0-30)." },
+        "targetMonths": { "type": "integer", "description": "Target horizon in months (1-600)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "name", "goalType", "targetEur", "currentEur", "monthlyContributionEur", "expectedAnnualReturnPct", "targetMonths", "createdAt", "updatedAt"]
+    },
+    "MortgageScenario": {
+      "title": "MortgageScenario",
+      "description": "Saved Spanish mortgage comparison scenario with tax region parameters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "label": { "type": "string", "description": "Scenario label." },
+        "propertyPriceEur": { "type": "number", "description": "Purchase price in EUR." },
+        "downPaymentEur": { "type": "number", "description": "Down payment in EUR." },
+        "annualInterestPct": { "type": "number", "description": "TIN annual interest percentage." },
+        "durationYears": { "type": "integer", "description": "Loan duration in years (1-40)." },
+        "rateType": { "type": "string", "enum": ["FIXED", "VARIABLE", "MIXED"], "description": "Mortgage rate type." },
+        "region": { "type": "string", "description": "Spanish autonomous community code." },
+        "propertyCondition": { "type": "string", "enum": ["NEW_BUILD", "RESALE"], "description": "Property tax regime." },
+        "monthlyIncomeEur": { "type": "number", "description": "Household net monthly income in EUR." },
+        "existingDebtEur": { "type": "number", "description": "Existing monthly debt obligations in EUR." },
+        "youngBuyerDiscount": { "type": "boolean", "description": "Apply indicative reduced regional ITP rate for eligible young buyers." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "label", "propertyPriceEur", "downPaymentEur", "annualInterestPct", "durationYears", "rateType", "region", "propertyCondition", "monthlyIncomeEur", "existingDebtEur", "youngBuyerDiscount", "createdAt", "updatedAt"]
+    },
+    "AiChatMessage": {
+      "title": "AiChatMessage",
+      "description": "Message in the user's AI Financial Assistant conversation history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "role": { "type": "string", "enum": ["USER", "MODEL"], "description": "Message sender role." },
+        "content": { "type": "string", "description": "Message text content." },
+        "contextTag": { "type": "string", "description": "Optional topic tag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "role", "content", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user financial profile and preferences."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/FinancialTransaction" },
+      "description": "Per-user income and expense ledger."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/CategoryBudget" },
+      "description": "Per-user monthly category budgets."
+    },
+    "/users/{userId}/savingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Per-user savings goals and projections."
+    },
+    "/users/{userId}/mortgageScenarios/{scenarioId}": {
+      "schema": { "$ref": "#/entities/MortgageScenario" },
+      "description": "Per-user Spanish mortgage scenario comparisons."
+    },
+    "/users/{userId}/aiMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/AiChatMessage" },
+      "description": "Per-user AI Financial Assistant conversation history."
+    }
+  }
+}

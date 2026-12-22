@@ -1,0 +1,6 @@
+{
+  "name": "FinanTool",
+  "description": "Personal finance, Spanish mortgage calculator, savings planner, expense tracker, and AI financial assistant for Spain.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
