@@ -274,3 +274,144 @@ test("Budgets, savings goals, mortgage scenarios, and AI messages enforce schema
     })
   );
 });
+
+const ALL_19_REGIONS = [
+  "MADRID", "CATALUNYA", "ANDALUCIA", "VALENCIA", "PAIS_VASCO",
+  "GALICIA", "CASTILLA_LEON", "CASTILLA_LA_MANCHA", "CANARIAS",
+  "BALEARES", "ARAGON", "ASTURIAS", "MURCIA", "NAVARRA",
+  "CANTABRIA", "EXTREMADURA", "LA_RIOJA", "CEUTA", "MELILLA",
+];
+
+test("All 19 Spanish jurisdictions (including CEUTA & MELILLA) are allowed; invalid regions rejected", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ts = nowPast();
+
+  // Create base profile with CEUTA
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Carlos",
+      monthlyIncomeEur: 2800,
+      preferredRegion: "CEUTA",
+      planTier: "FREE",
+      emergencyFundMonths: 6,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Update profile and create scenario for every valid region
+  for (const region of ALL_19_REGIONS) {
+    await assertSucceeds(
+      alice.collection("users").doc(ALICE_UID).update({
+        preferredRegion: region,
+        updatedAt: new Date(Date.now() - 300),
+      })
+    );
+    await assertSucceeds(
+      alice.collection("users").doc(ALICE_UID).collection("mortgageScenarios").doc(`sc_${region}`).set({
+        userId: ALICE_UID,
+        label: `Scenario ${region}`,
+        propertyPriceEur: 220000,
+        downPaymentEur: 44000,
+        annualInterestPct: 3.0,
+        durationYears: 30,
+        rateType: "FIXED",
+        region,
+        propertyCondition: "RESALE",
+        monthlyIncomeEur: 3200,
+        existingDebtEur: 0,
+        youngBuyerDiscount: false,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+  }
+
+  // Invalid regions rejected on both profile and mortgage scenario
+  for (const badRegion of ["UNKNOWN", "GIBRALTAR", "ceuta", ""]) {
+    await assertFails(
+      alice.collection("users").doc(ALICE_UID).update({
+        preferredRegion: badRegion,
+        updatedAt: new Date(Date.now() - 200),
+      })
+    );
+    await assertFails(
+      alice.collection("users").doc(ALICE_UID).collection("mortgageScenarios").doc("sc_bad_region").set({
+        userId: ALICE_UID,
+        label: "Bad region",
+        propertyPriceEur: 200000,
+        downPaymentEur: 40000,
+        annualInterestPct: 3.0,
+        durationYears: 25,
+        rateType: "FIXED",
+        region: badRegion,
+        propertyCondition: "RESALE",
+        monthlyIncomeEur: 3000,
+        existingDebtEur: 0,
+        youngBuyerDiscount: false,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+  }
+});
+
+test("monthKey accepts only months 01..12 and rejects 00, 13, 99, malformed values", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ts = nowPast();
+
+  // Valid months 01..12
+  for (let m = 1; m <= 12; m++) {
+    const mk = `2026-${String(m).padStart(2, "0")}`;
+    await assertSucceeds(
+      alice.collection("users").doc(ALICE_UID).collection("transactions").doc(`tx_m_${m}`).set({
+        userId: ALICE_UID,
+        title: `Entry ${mk}`,
+        amountEur: 50,
+        type: "EXPENSE",
+        category: "GROCERIES",
+        monthKey: mk,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+    await assertSucceeds(
+      alice.collection("users").doc(ALICE_UID).collection("budgets").doc(`${mk}_GROCERIES`).set({
+        userId: ALICE_UID,
+        category: "GROCERIES",
+        monthKey: mk,
+        limitEur: 300,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+  }
+
+  // Invalid months
+  for (const badMonth of ["2026-00", "2026-13", "2026-99", "2026-1", "26-05", "abcd-ef"]) {
+    await assertFails(
+      alice.collection("users").doc(ALICE_UID).collection("transactions").doc("tx_bad_month").set({
+        userId: ALICE_UID,
+        title: "Invalid month",
+        amountEur: 25,
+        type: "EXPENSE",
+        category: "GROCERIES",
+        monthKey: badMonth,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+    await assertFails(
+      alice.collection("users").doc(ALICE_UID).collection("budgets").doc("bad_budget").set({
+        userId: ALICE_UID,
+        category: "GROCERIES",
+        monthKey: badMonth,
+        limitEur: 200,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+  }
+});
+

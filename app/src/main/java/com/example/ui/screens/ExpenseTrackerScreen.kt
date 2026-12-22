@@ -382,6 +382,10 @@ fun ExpenseTrackerScreen(
             else TransactionCategory.expenseCategories
         }
 
+        val amountParsed = com.example.domain.calc.LocalizedNumberParser.parse(amountText, lang, maxAbsValue = 10_000_000.0)
+        val amountVal = amountParsed.validOrNull
+        val canSaveTx = title.isNotBlank() && amountVal != null && amountVal > 0.0
+
         AlertDialog(
             onDismissRequest = { showAddTxDialog = false },
             title = { Text(strings.expAddEntry) },
@@ -421,8 +425,12 @@ fun ExpenseTrackerScreen(
                     )
                     OutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                        onValueChange = { amountText = it },
                         label = { Text(strings.expAmount) },
+                        isError = amountParsed.isError,
+                        supportingText = (amountParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                            { Text(com.example.domain.calc.LocalizedNumberParser.errorMessage(it.error, lang)) }
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth().testTag("tx_amount_input"),
@@ -452,12 +460,12 @@ fun ExpenseTrackerScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val amt = amountText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        if (title.isNotBlank() && amt > 0.0) {
-                            onAddTransaction(title.trim(), amt, txType, category, note.trim())
+                        if (canSaveTx && amountVal != null) {
+                            onAddTransaction(title.trim(), amountVal, txType, category, note.trim())
                             showAddTxDialog = false
                         }
                     },
+                    enabled = canSaveTx,
                     modifier = Modifier.testTag("confirm_add_tx_button"),
                 ) { Text(strings.save) }
             },
@@ -470,6 +478,9 @@ fun ExpenseTrackerScreen(
     if (showBudgetDialog) {
         var selectedCat by remember { mutableStateOf(TransactionCategory.GROCERIES) }
         var limitText by remember { mutableStateOf("400") }
+        val limitParsed = com.example.domain.calc.LocalizedNumberParser.parse(limitText, lang, maxAbsValue = 1_000_000.0)
+        val limitVal = limitParsed.validOrNull
+        val canSaveBudget = limitVal != null && limitVal > 0.0
 
         AlertDialog(
             onDismissRequest = { showBudgetDialog = false },
@@ -490,8 +501,12 @@ fun ExpenseTrackerScreen(
                     }
                     OutlinedTextField(
                         value = limitText,
-                        onValueChange = { limitText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                        onValueChange = { limitText = it },
                         label = { Text(strings.expMonthlyLimit) },
+                        isError = limitParsed.isError,
+                        supportingText = (limitParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                            { Text(com.example.domain.calc.LocalizedNumberParser.errorMessage(it.error, lang)) }
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth().testTag("budget_limit_input"),
@@ -501,12 +516,12 @@ fun ExpenseTrackerScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val limit = limitText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        if (limit > 0.0) {
-                            onSetBudget(selectedCat, limit)
+                        if (canSaveBudget && limitVal != null) {
+                            onSetBudget(selectedCat, limitVal)
                             showBudgetDialog = false
                         }
                     },
+                    enabled = canSaveBudget,
                     modifier = Modifier.testTag("confirm_set_budget_button"),
                 ) { Text(strings.save) }
             },

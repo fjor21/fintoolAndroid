@@ -28,7 +28,7 @@ service cloud.firestore {
     }
 
     function isValidMonthKey(val) {
-      return val is string && val.matches('^[0-9]{4}-[0-9]{2}$');
+      return val is string && val.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
     }
 
     function isValidRegion(val) {
@@ -36,7 +36,7 @@ service cloud.firestore {
         'MADRID', 'CATALUNYA', 'ANDALUCIA', 'VALENCIA', 'PAIS_VASCO',
         'GALICIA', 'CASTILLA_LEON', 'CASTILLA_LA_MANCHA', 'CANARIAS',
         'BALEARES', 'ARAGON', 'ASTURIAS', 'MURCIA', 'NAVARRA',
-        'CANTABRIA', 'EXTREMADURA', 'LA_RIOJA'
+        'CANTABRIA', 'EXTREMADURA', 'LA_RIOJA', 'CEUTA', 'MELILLA'
       ];
     }
 

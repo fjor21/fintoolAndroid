@@ -48,6 +48,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.ai.AiUsageTracker
 import com.example.data.firebase.AiAssistantRepository
 import com.example.data.firebase.FinanToolRepository
 import com.example.data.firebase.configureAppCheck
@@ -203,6 +205,7 @@ private fun FinanToolMainShell(
                     currentUserId = currentUserId,
                     initialDisplayName = userDisplayName,
                     initialEmail = userEmail,
+                    aiUsageTracker = AiUsageTracker(app, currentUserId),
                 )
             }
         }
@@ -215,13 +218,21 @@ private fun FinanToolMainShell(
     val scenariosState by viewModel.mortgageScenariosState.collectAsStateWithLifecycle()
     val aiMessagesState by viewModel.aiMessagesState.collectAsStateWithLifecycle()
     val aiStreamState by viewModel.aiStreamState.collectAsStateWithLifecycle()
+    val aiUsageState by viewModel.aiUsageState.collectAsStateWithLifecycle()
+    val aiConsentState by viewModel.aiConsentState.collectAsStateWithLifecycle()
+    val canRetryLastAiFailed by viewModel.canRetryLastAiFailed.collectAsStateWithLifecycle()
     val mortgageInput by viewModel.mortgageInput.collectAsStateWithLifecycle()
     val summary by viewModel.monthlySummary.collectAsStateWithLifecycle()
 
+    LaunchedEffect(activeLanguage) {
+        viewModel.syncLanguage(activeLanguage)
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
+    val latestStrings by rememberUpdatedState(strings)
     LaunchedEffect(viewModel) {
-        viewModel.snackbarMessages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
+        viewModel.snackbarEvents.collect { event ->
+            snackbarHostState.showSnackbar(event.resolve(latestStrings))
         }
     }
 
@@ -229,6 +240,12 @@ private fun FinanToolMainShell(
     var aiPrefillPrompt by remember { mutableStateOf<String?>(null) }
     var showPlansSheet by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentTab) {
+        if (currentTab == FinanToolTab.ASSISTANT) {
+            viewModel.refreshAiUsage()
+        }
+    }
 
     if (currentTab != FinanToolTab.HOME) {
         BackHandler { currentTab = FinanToolTab.HOME }
@@ -365,13 +382,21 @@ private fun FinanToolMainShell(
                             FinanToolTab.ASSISTANT -> AiAssistantScreen(
                                 messagesState = aiMessagesState,
                                 streamState = aiStreamState,
+                                usageSnapshot = aiUsageState,
+                                consentStatus = aiConsentState,
+                                isBackendConfigured = viewModel.isAiBackendConfigured,
+                                canRetry = canRetryLastAiFailed,
+                                onGrantConsent = { viewModel.setAiConsent(true) },
+                                onDeclineConsent = { viewModel.setAiConsent(false) },
                                 prefillPrompt = aiPrefillPrompt,
                                 onPrefillConsumed = { aiPrefillPrompt = null },
                                 onSendMessage = { prompt, tag ->
                                     viewModel.sendAiMessage(prompt, tag, activeLanguage.code)
                                 },
+                                onRetryLastMessage = viewModel::retryLastFailedAiMessage,
                                 onClearConversation = viewModel::clearAiConversation,
                                 onDismissError = viewModel::dismissAiError,
+                                onOpenPlans = { showPlansSheet = true },
                             )
                         }
                     }

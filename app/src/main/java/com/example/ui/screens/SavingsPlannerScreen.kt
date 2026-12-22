@@ -79,6 +79,7 @@ import com.example.ui.theme.MoneyDisplayStyle
 import com.example.ui.theme.MoneyValueStyle
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.Slate400
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -199,7 +200,7 @@ fun SavingsPlannerScreen(
                                 )
                             }
                             StatusPill(
-                                text = "${String.format("%.1f", emergencyFund.monthsCovered)} / ${emergencyFund.targetMonths} ${strings.monthsShort}",
+                                text = "${String.format(Locale.US, "%.1f", emergencyFund.monthsCovered)} / ${emergencyFund.targetMonths} ${strings.monthsShort}",
                                 containerColor = if (emergencyFund.fundedPct >= 100.0) Emerald100 else AmberContainer,
                                 contentColor = if (emergencyFund.fundedPct >= 100.0) Emerald700 else Amber700,
                             )
@@ -384,19 +385,34 @@ fun SavingsPlannerScreen(
                             )
                         }
                     }
+                    val lang = com.example.ui.i18n.LocalAppLanguage.current
+                    val targetParsed = com.example.domain.calc.LocalizedNumberParser.parse(targetText, lang, maxAbsValue = 10_000_000.0)
+                    val currentParsed = com.example.domain.calc.LocalizedNumberParser.parse(currentText, lang, maxAbsValue = 10_000_000.0)
+                    val monthlyParsed = com.example.domain.calc.LocalizedNumberParser.parse(monthlyText, lang, maxAbsValue = 1_000_000.0)
+                    val apyParsed = com.example.domain.calc.LocalizedNumberParser.parse(returnText, lang, maxAbsValue = 30.0)
+                    val monthsParsed = com.example.domain.calc.LocalizedNumberParser.parseInt(monthsText, 1, 600)
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = targetText,
-                            onValueChange = { targetText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            onValueChange = { targetText = it },
                             label = { Text(strings.savTarget) },
+                            isError = targetParsed.isError,
+                            supportingText = (targetParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                                { Text(com.example.domain.calc.LocalizedNumberParser.errorMessage(it.error, lang)) }
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedTextField(
                             value = currentText,
-                            onValueChange = { currentText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            onValueChange = { currentText = it },
                             label = { Text(strings.savSaved) },
+                            isError = currentParsed.isError,
+                            supportingText = (currentParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                                { Text(com.example.domain.calc.LocalizedNumberParser.errorMessage(it.error, lang)) }
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
@@ -405,16 +421,24 @@ fun SavingsPlannerScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = monthlyText,
-                            onValueChange = { monthlyText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            onValueChange = { monthlyText = it },
                             label = { Text(strings.savMonthly) },
+                            isError = monthlyParsed.isError,
+                            supportingText = (monthlyParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                                { Text(com.example.domain.calc.LocalizedNumberParser.errorMessage(it.error, lang)) }
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedTextField(
                             value = returnText,
-                            onValueChange = { returnText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            onValueChange = { returnText = it },
                             label = { Text(strings.savApy) },
+                            isError = apyParsed.isError,
+                            supportingText = (apyParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                                { Text(com.example.domain.calc.LocalizedNumberParser.errorMessage(it.error, lang)) }
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
@@ -422,8 +446,12 @@ fun SavingsPlannerScreen(
                     }
                     OutlinedTextField(
                         value = monthsText,
-                        onValueChange = { monthsText = it.filter { c -> c.isDigit() } },
+                        onValueChange = { monthsText = it },
                         label = { Text(strings.savHorizonMonths) },
+                        isError = monthsParsed.isError,
+                        supportingText = (monthsParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                            { Text(strings.errInvalidMonths) }
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
@@ -431,18 +459,36 @@ fun SavingsPlannerScreen(
                 }
             },
             confirmButton = {
+                val lang = com.example.ui.i18n.LocalAppLanguage.current
+                val targetParsed = com.example.domain.calc.LocalizedNumberParser.parse(targetText, lang, maxAbsValue = 10_000_000.0)
+                val currentParsed = com.example.domain.calc.LocalizedNumberParser.parse(currentText, lang, maxAbsValue = 10_000_000.0)
+                val monthlyParsed = com.example.domain.calc.LocalizedNumberParser.parse(monthlyText, lang, maxAbsValue = 1_000_000.0)
+                val apyParsed = com.example.domain.calc.LocalizedNumberParser.parse(returnText, lang, maxAbsValue = 30.0)
+                val monthsParsed = com.example.domain.calc.LocalizedNumberParser.parseInt(monthsText, 1, 600)
+                val targetVal = targetParsed.validOrNull
+                val canCreate = name.isNotBlank() &&
+                    targetVal != null && targetVal > 0.0 &&
+                    currentParsed.isValidOrEmpty() &&
+                    monthlyParsed.isValidOrEmpty() &&
+                    apyParsed.isValidOrEmpty() &&
+                    monthsParsed is com.example.domain.calc.ParsedNumberResult.Valid
+
                 Button(
                     onClick = {
-                        val target = targetText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        val current = currentText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        val monthly = monthlyText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        val apy = returnText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        val months = monthsText.toIntOrNull()?.coerceIn(1, 600) ?: 12
-                        if (name.isNotBlank() && target > 0.0) {
-                            onAddGoal(name.trim(), selectedType, target, current, monthly, apy, months)
+                        if (canCreate && targetVal != null && monthsParsed is com.example.domain.calc.ParsedNumberResult.Valid) {
+                            onAddGoal(
+                                name.trim(),
+                                selectedType,
+                                targetVal,
+                                currentParsed.validOrNull ?: 0.0,
+                                monthlyParsed.validOrNull ?: 0.0,
+                                apyParsed.validOrNull ?: 0.0,
+                                monthsParsed.value.toInt(),
+                            )
                             showCreateDialog = false
                         }
                     },
+                    enabled = canCreate,
                     modifier = Modifier.testTag("confirm_add_goal_button"),
                 ) { Text(strings.create) }
             },
@@ -453,15 +499,22 @@ fun SavingsPlannerScreen(
     }
 
     contributionTarget?.let { goal ->
+        val lang = com.example.ui.i18n.LocalAppLanguage.current
         var amountText by remember { mutableStateOf("250") }
+        val amtParsed = com.example.domain.calc.LocalizedNumberParser.parse(amountText, lang, maxAbsValue = 10_000_000.0)
+        val amtVal = amtParsed.validOrNull
         AlertDialog(
             onDismissRequest = { contributionTarget = null },
             title = { Text(strings.savDepositTitle(goal.name)) },
             text = {
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                    onValueChange = { amountText = it },
                     label = { Text(strings.savDepositAmount) },
+                    isError = amtParsed.isError,
+                    supportingText = (amtParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                        { Text(com.example.domain.calc.LocalizedNumberParser.errorMessage(it.error, lang)) }
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
@@ -470,12 +523,12 @@ fun SavingsPlannerScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val amt = amountText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        if (amt > 0.0) {
-                            onAddContribution(goal, amt)
+                        if (amtVal != null && amtVal > 0.0) {
+                            onAddContribution(goal, amtVal)
                             contributionTarget = null
                         }
                     },
+                    enabled = amtVal != null && amtVal > 0.0,
                 ) { Text(strings.add) }
             },
             dismissButton = {

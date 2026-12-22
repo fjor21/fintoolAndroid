@@ -83,6 +83,7 @@ import com.example.ui.theme.Navy900
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.Slate400
 import com.example.ui.theme.SoftRose
+import java.util.Locale
 
 @Composable
 fun HomeDashboardScreen(
@@ -253,7 +254,17 @@ fun HomeDashboardScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("hero_available_savings"),
                         )
-                        if (summary.loggedIncomeEur == 0.0 && summary.baselineIncomeEur == 0.0) {
+                        if (summary.incomeBreakdown.effectiveSalaryEur > 0.0 && summary.incomeBreakdown.additionalIncomeEur > 0.0) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.homeBaselinePlusExtra(
+                                    CurrencyFormatters.formatEurWhole(summary.incomeBreakdown.effectiveSalaryEur),
+                                    CurrencyFormatters.formatEurWhole(summary.incomeBreakdown.additionalIncomeEur),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Slate400,
+                            )
+                        } else if (summary.loggedIncomeEur == 0.0 && summary.baselineIncomeEur == 0.0) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = strings.homeIncomeHint,
@@ -357,7 +368,7 @@ fun HomeDashboardScreen(
                                 }
                             }
                             Text(
-                                text = "${String.format("%.1f", ef.monthsCovered)} ${strings.monthsShort}",
+                                text = "${String.format(Locale.US, "%.1f", ef.monthsCovered)} ${strings.monthsShort}",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = if (ef.fundedPct >= 100.0) Emerald600 else MaterialTheme.colorScheme.onSurface,
                             )

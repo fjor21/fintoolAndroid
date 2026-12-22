@@ -569,6 +569,7 @@ fun ErrorBanner(
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null,
 ) {
+    val strings = LocalStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -581,7 +582,7 @@ fun ErrorBanner(
         ) {
             Icon(
                 imageVector = Icons.Outlined.ErrorOutline,
-                contentDescription = "Error",
+                contentDescription = strings.errorLabel,
                 tint = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.size(20.dp),
             )
@@ -599,7 +600,7 @@ fun ErrorBanner(
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                 ) {
                     Text(
-                        text = "OK",
+                        text = strings.ok,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )

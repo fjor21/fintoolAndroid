@@ -192,8 +192,14 @@ fun ProfileSettingsBottomSheet(
     val scope = rememberCoroutineScope()
 
     var nameText by remember(profile) { mutableStateOf(profile?.displayName.orEmpty()) }
-    var incomeText by remember(profile) {
-        mutableStateOf(if ((profile?.monthlyIncomeEur ?: 0.0) > 0.0) profile!!.monthlyIncomeEur.toInt().toString() else "")
+    var incomeText by remember(profile, currentLanguage) {
+        mutableStateOf(
+            if ((profile?.monthlyIncomeEur ?: 0.0) > 0.0) {
+                com.example.domain.calc.LocalizedNumberParser.formatForInput(profile!!.monthlyIncomeEur, currentLanguage)
+            } else {
+                ""
+            }
+        )
     }
     var region by remember(profile) { mutableStateOf(profile?.regionEnum() ?: SpanishRegion.MADRID) }
     var efMonthsText by remember(profile) { mutableStateOf((profile?.emergencyFundMonths ?: 6L).toString()) }
@@ -260,19 +266,31 @@ fun ProfileSettingsBottomSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("profile_name_input"),
             )
+            val incomeParsed = com.example.domain.calc.LocalizedNumberParser.parse(incomeText, currentLanguage, maxAbsValue = 1_000_000.0)
+            val efParsed = com.example.domain.calc.LocalizedNumberParser.parseInt(efMonthsText, 1, 24)
+            val canSaveProfile = incomeParsed.isValidOrEmpty() && efParsed is com.example.domain.calc.ParsedNumberResult.Valid
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = incomeText,
-                    onValueChange = { incomeText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                    onValueChange = { incomeText = it },
                     label = { Text(strings.profBaselineIncome) },
+                    isError = incomeParsed.isError,
+                    supportingText = (incomeParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                        { Text(com.example.domain.calc.LocalizedNumberParser.errorMessage(it.error, currentLanguage)) }
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f).testTag("profile_income_input"),
                 )
                 OutlinedTextField(
                     value = efMonthsText,
-                    onValueChange = { efMonthsText = it.filter { c -> c.isDigit() } },
+                    onValueChange = { efMonthsText = it },
                     label = { Text(strings.profEfTarget) },
+                    isError = efParsed.isError,
+                    supportingText = (efParsed as? com.example.domain.calc.ParsedNumberResult.Invalid)?.let {
+                        { Text(strings.errInvalidMonths) }
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(0.6f),
@@ -283,11 +301,13 @@ fun ProfileSettingsBottomSheet(
 
             Button(
                 onClick = {
-                    val inc = incomeText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                    val ef = efMonthsText.toIntOrNull()?.coerceIn(1, 24) ?: 6
-                    onSaveProfile(nameText.ifBlank { "FinanTool User" }, inc, region, ef)
-                    onDismiss()
+                    if (canSaveProfile && efParsed is com.example.domain.calc.ParsedNumberResult.Valid) {
+                        val inc = incomeParsed.validOrNull ?: 0.0
+                        onSaveProfile(nameText.ifBlank { "FinanTool User" }, inc, region, efParsed.value.toInt())
+                        onDismiss()
+                    }
                 },
+                enabled = canSaveProfile,
                 modifier = Modifier.fillMaxWidth().height(50.dp).testTag("save_profile_button"),
                 shape = RoundedCornerShape(14.dp),
             ) { Text(strings.profSave) }
@@ -319,7 +339,7 @@ fun ProfileSettingsBottomSheet(
                                     val resp = api.checkHealth()
                                     BackendConnectionStatus.Connected(resp.status.ifBlank { "OK" })
                                 } catch (e: Exception) {
-                                    BackendConnectionStatus.Error(e.localizedMessage ?: "Error")
+                                    BackendConnectionStatus.Error(e.localizedMessage ?: strings.errorLabel)
                                 }
                             }
                         }

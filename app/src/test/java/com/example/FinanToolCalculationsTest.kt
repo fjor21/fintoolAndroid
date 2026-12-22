@@ -94,10 +94,12 @@ class FinanToolCalculationsTest {
             condition = PropertyCondition.RESALE,
             monthlyIncomeEur = income,
             existingDebtEur = 0.0,
+            availableSavingsEur = 120_000.0,
         )
         assertFalse(res.exceedsStandardLtv)
         assertEquals(AffordabilityStatus.COMFORTABLE, res.affordabilityStatus)
         assertTrue(res.maxAffordablePriceEur > 350_000.0)
+        assertTrue(res.affordabilityBreakdown.ltvAtMaxPricePct <= 80.05)
     }
 
     @Test

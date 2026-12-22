@@ -20,6 +20,23 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Safely expose FINANTOOL_API_BASE_URL even when empty (Secrets Gradle Plugin emits '= ;' for empty values).
+    val envApiBaseUrl = run {
+      val envFile = rootProject.file(".env")
+      val fromFile = if (envFile.exists()) {
+        envFile.readLines()
+          .firstOrNull { it.trimStart().startsWith("FINANTOOL_API_BASE_URL=") }
+          ?.substringAfter("=")
+          ?.trim()
+          ?.trim('"')
+      } else null
+      (fromFile?.takeIf { it.isNotBlank() } ?: System.getenv("FINANTOOL_API_BASE_URL").orEmpty())
+        .trim()
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+    }
+    buildConfigField("String", "FINANTOOL_API_BASE_URL", "\"$envApiBaseUrl\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -43,7 +60,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -76,6 +94,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("FINANTOOL_API_BASE_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
@@ -107,14 +126,15 @@ dependencies {
   // implementation(libs.androidx.room.runtime)
   // implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
-  implementation(libs.firebase.ai)
+  // Disabled in Sprint 3C: Gemini runs exclusively on the FinanTool backend proxy.
+  // implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
   implementation(libs.firebase.appcheck.recaptcha)
-  implementation(libs.firebase.appcheck.debug)
+  debugImplementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)
@@ -127,6 +147,7 @@ dependencies {
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.mockwebserver)
   testImplementation(libs.robolectric)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)

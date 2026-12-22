@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.firebase.AuthErrorCode
 import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.onGoogleSignInClicked
 import com.example.ui.components.ErrorBanner
@@ -81,7 +82,7 @@ fun AuthScreen(
 
     var isCheckingSession by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorCode by remember { mutableStateOf<AuthErrorCode?>(null) }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -204,17 +205,24 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .padding(top = 36.dp),
             ) {
-                errorMessage?.let { msg ->
+                errorCode?.let { code ->
+                    val localizedMsg = when (code) {
+                        AuthErrorCode.MISSING_ACTIVITY -> strings.authErrMissingActivity
+                        AuthErrorCode.MISSING_CONFIG -> strings.authErrMissingConfig
+                        AuthErrorCode.NO_CREDENTIALS_AVAILABLE -> strings.authErrNoCredentials
+                        AuthErrorCode.UNEXPECTED_CREDENTIAL -> strings.authErrUnexpectedCredential
+                        AuthErrorCode.SIGN_IN_FAILED -> strings.authErrSignInFailed
+                    }
                     ErrorBanner(
-                        message = msg,
-                        onDismiss = { errorMessage = null },
+                        message = localizedMsg,
+                        onDismiss = { errorCode = null },
                         modifier = Modifier.padding(bottom = 14.dp),
                     )
                 }
 
                 Button(
                     onClick = {
-                        errorMessage = null
+                        errorCode = null
                         isLoading = true
                         onGoogleSignInClicked(
                             context = context,
@@ -223,9 +231,9 @@ fun AuthScreen(
                                 isLoading = false
                                 onAuthSuccess()
                             },
-                            onAuthError = { msg ->
+                            onAuthError = { code ->
                                 isLoading = false
-                                errorMessage = msg
+                                errorCode = code
                             },
                             scope = scope,
                             onAuthCancelled = { isLoading = false },

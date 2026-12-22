@@ -101,7 +101,7 @@ enum class SpanishRegion(
     val ajdPct: Double,
     val newBuildVatPct: Double = 10.0, // 7.0% IGIC in Canarias
 ) {
-    MADRID("Madrid", itpStandardPct = 6.0, itpYoungReducedPct = 4.0, ajdPct = 0.75),
+    MADRID("Madrid", itpStandardPct = 6.0, itpYoungReducedPct = 6.0, ajdPct = 0.75),
     CATALUNYA("Cataluña", itpStandardPct = 10.0, itpYoungReducedPct = 5.0, ajdPct = 1.5),
     ANDALUCIA("Andalucía", itpStandardPct = 7.0, itpYoungReducedPct = 3.5, ajdPct = 1.2),
     VALENCIA("Com. Valenciana", itpStandardPct = 10.0, itpYoungReducedPct = 8.0, ajdPct = 1.5),
@@ -110,14 +110,16 @@ enum class SpanishRegion(
     CASTILLA_LEON("Castilla y León", itpStandardPct = 8.0, itpYoungReducedPct = 4.0, ajdPct = 1.5),
     CASTILLA_LA_MANCHA("Castilla-La Mancha", itpStandardPct = 9.0, itpYoungReducedPct = 5.0, ajdPct = 1.5),
     CANARIAS("Canarias", itpStandardPct = 6.5, itpYoungReducedPct = 4.0, ajdPct = 1.0, newBuildVatPct = 7.0),
-    BALEARES("Illes Balears", itpStandardPct = 8.0, itpYoungReducedPct = 4.0, ajdPct = 1.2),
+    BALEARES("Illes Balears", itpStandardPct = 8.0, itpYoungReducedPct = 4.0, ajdPct = 1.5),
     ARAGON("Aragón", itpStandardPct = 8.0, itpYoungReducedPct = 5.0, ajdPct = 1.5),
     ASTURIAS("Asturias", itpStandardPct = 8.0, itpYoungReducedPct = 4.0, ajdPct = 1.2),
-    MURCIA("Murcia", itpStandardPct = 8.0, itpYoungReducedPct = 3.0, ajdPct = 1.5),
+    MURCIA("Murcia", itpStandardPct = 7.75, itpYoungReducedPct = 3.0, ajdPct = 1.5),
     NAVARRA("Navarra", itpStandardPct = 6.0, itpYoungReducedPct = 5.0, ajdPct = 0.5),
-    CANTABRIA("Cantabria", itpStandardPct = 9.0, itpYoungReducedPct = 5.0, ajdPct = 1.5),
-    EXTREMADURA("Extremadura", itpStandardPct = 8.0, itpYoungReducedPct = 4.0, ajdPct = 1.5),
-    LA_RIOJA("La Rioja", itpStandardPct = 7.0, itpYoungReducedPct = 5.0, ajdPct = 1.0);
+    CANTABRIA("Cantabria", itpStandardPct = 9.0, itpYoungReducedPct = 4.0, ajdPct = 1.5),
+    EXTREMADURA("Extremadura", itpStandardPct = 8.0, itpYoungReducedPct = 7.0, ajdPct = 1.5),
+    LA_RIOJA("La Rioja", itpStandardPct = 7.0, itpYoungReducedPct = 5.0, ajdPct = 1.0),
+    CEUTA("Ceuta", itpStandardPct = 3.0, itpYoungReducedPct = 3.0, ajdPct = 0.25, newBuildVatPct = 0.5),
+    MELILLA("Melilla", itpStandardPct = 3.0, itpYoungReducedPct = 3.0, ajdPct = 0.25, newBuildVatPct = 4.0);
 
     companion object {
         fun fromRaw(raw: String?): SpanishRegion =
