@@ -2,1264 +2,424 @@ package com.example.ui.i18n
 
 import androidx.compose.runtime.Immutable
 
+/**
+ * Application string table interface.
+ *
+ * Implemented as singleton objects ([SpanishStrings], [EnglishStrings]) instead of a `data class`
+ * so the bytecode never exceeds the JVM/ART 255-parameter method signature limit.
+ */
 @Immutable
-data class FinanToolStrings(
+interface FinanToolStrings {
     // Common
-    val ok: String,
-    val cancel: String,
-    val save: String,
-    val add: String,
-    val create: String,
-    val delete: String,
-    val deposit: String,
-    val perMonthShort: String,
-    val monthsShort: String,
-    val yearsShort: String,
-    val spain: String,
-    val languageLabel: String,
+    val ok: String
+    val cancel: String
+    val save: String
+    val add: String
+    val create: String
+    val delete: String
+    val deposit: String
+    val perMonthShort: String
+    val monthsShort: String
+    val yearsShort: String
+    val spain: String
+    val languageLabel: String
 
     // Navigation Tabs
-    val navHome: String,
-    val navMortgage: String,
-    val navSavings: String,
-    val navExpenses: String,
-    val navAi: String,
+    val navHome: String
+    val navMortgage: String
+    val navSavings: String
+    val navExpenses: String
+    val navAi: String
 
     // Auth Screen
-    val authHeadline: String,
-    val authSubtitle: String,
-    val authFeat1Title: String,
-    val authFeat1Sub: String,
-    val authFeat2Title: String,
-    val authFeat2Sub: String,
-    val authFeat3Title: String,
-    val authFeat3Sub: String,
-    val authContinueGoogle: String,
-    val authCheckingSession: String,
-    val authSigningIn: String,
-    val authFooterSecurity: String,
+    val authHeadline: String
+    val authSubtitle: String
+    val authFeat1Title: String
+    val authFeat1Sub: String
+    val authFeat2Title: String
+    val authFeat2Sub: String
+    val authFeat3Title: String
+    val authFeat3Sub: String
+    val authContinueGoogle: String
+    val authCheckingSession: String
+    val authSigningIn: String
+    val authFooterSecurity: String
 
     // Home Dashboard
-    val homeGreetingPrefix: String,
-    val homeFallbackName: String,
-    val homePlanSuffix: String,
-    val homePlansChip: String,
-    val homeAvailableSavings: String,
-    val homeSavedBadgeSuffix: String,
-    val homeIncomeHint: String,
-    val homeMonthlyIncome: String,
-    val homeMonthlyExpenses: String,
-    val quickLog: String,
-    val quickMortgage: String,
-    val quickGoals: String,
-    val quickAskAi: String,
-    val quickAiPrompt: String,
-    val homeEfTitle: String,
-    val homeEfTargetPrefix: String,
-    val homeEfTargetSuffix: String,
-    val homeEfSavedSuffix: String,
-    val homeEfGoalPrefix: String,
-    val homeEfAddExpenses: String,
-    val homeSpotlightBadge: String,
-    val homeSpotlightTitle: String,
-    val homeSpotlightSub: String,
-    val homeGoalsTitle: String,
-    val homeManage: String,
-    val homeNoGoalsTitle: String,
-    val homeNoGoalsSub: String,
-    val homeCreateGoal: String,
-    val homeRecentTitle: String,
-    val homeSeeAll: String,
-    val homeNoEntriesTitle: String,
-    val homeNoEntriesSub: String,
-    val homeAddTransaction: String,
-    val homeOf: String,
+    val homeGreetingPrefix: String
+    val homeFallbackName: String
+    val homePlanSuffix: String
+    val homePlansChip: String
+    val homeAvailableSavings: String
+    val homeSavedBadgeSuffix: String
+    val homeIncomeHint: String
+    val homeMonthlyIncome: String
+    val homeMonthlyExpenses: String
+    val quickLog: String
+    val quickMortgage: String
+    val quickGoals: String
+    val quickAskAi: String
+    val quickAiPrompt: String
+    val homeEfTitle: String
+    val homeEfTargetPrefix: String
+    val homeEfTargetSuffix: String
+    val homeEfSavedSuffix: String
+    val homeEfGoalPrefix: String
+    val homeEfAddExpenses: String
+    val homeSpotlightBadge: String
+    val homeSpotlightTitle: String
+    val homeSpotlightSub: String
+    val homeGoalsTitle: String
+    val homeManage: String
+    val homeNoGoalsTitle: String
+    val homeNoGoalsSub: String
+    val homeCreateGoal: String
+    val homeRecentTitle: String
+    val homeSeeAll: String
+    val homeNoEntriesTitle: String
+    val homeNoEntriesSub: String
+    val homeAddTransaction: String
+    val homeOf: String
 
     // Mortgage Calculator
-    val mortTitle: String,
-    val mortSubtitle: String,
-    val mortEstMonthly: String,
-    val mortLoan: String,
-    val mortLtv: String,
-    val mortCashNeeded: String,
-    val mortDti: String,
-    val mortLtvWarning: String,
-    val mortParamsTitle: String,
-    val mortPropertyPrice: String,
-    val mortDownPayment: String,
-    val mortInterestTin: String,
-    val mortDurationPrefix: String,
-    val mortRateType: String,
-    val mortCondition: String,
-    val mortRegionLabel: String,
-    val mortYoungBuyerTitle: String,
-    val mortYoungBuyerSub: (Double) -> String,
-    val mortAffordTitle: String,
-    val mortNetIncome: String,
-    val mortExistingDebt: String,
-    val mortCostsTitle: (String) -> String,
-    val mortNotary: String,
-    val mortRegistry: String,
-    val mortGestoria: String,
-    val mortValuation: String,
-    val mortTotalTaxesFees: String,
-    val mortTotalCash: String,
-    val mortTotalInterest: (Int) -> String,
-    val mortMaxAffordable: String,
-    val mortEstimateNote: String,
-    val mortAmortTitle: String,
-    val mortPrincipal: String,
-    val mortInterest: String,
-    val mortSaveScenario: String,
-    val mortAiCompare: String,
-    val mortSavedTitle: (Int) -> String,
-    val mortNoScenariosTitle: String,
-    val mortNoScenariosSub: String,
-    val mortSaveDialogTitle: String,
-    val mortScenarioLabel: String,
-    val mortScenarioHint: String,
-    val mortMonthlyCol: String,
-    val mortDefaultLabel: String,
+    val mortTitle: String
+    val mortSubtitle: String
+    val mortEstMonthly: String
+    val mortLoan: String
+    val mortLtv: String
+    val mortCashNeeded: String
+    val mortDti: String
+    val mortLtvWarning: String
+    val mortParamsTitle: String
+    val mortPropertyPrice: String
+    val mortDownPayment: String
+    val mortInterestTin: String
+    val mortDurationPrefix: String
+    val mortRateType: String
+    val mortCondition: String
+    val mortRegionLabel: String
+    val mortYoungBuyerTitle: String
+    val mortYoungBuyerSub: (Double) -> String
+    val mortAffordTitle: String
+    val mortNetIncome: String
+    val mortExistingDebt: String
+    val mortCostsTitle: (String) -> String
+    val mortNotary: String
+    val mortRegistry: String
+    val mortGestoria: String
+    val mortValuation: String
+    val mortTotalTaxesFees: String
+    val mortTotalCash: String
+    val mortTotalInterest: (Int) -> String
+    val mortMaxAffordable: String
+    val mortEstimateNote: String
+    val mortAmortTitle: String
+    val mortPrincipal: String
+    val mortInterest: String
+    val mortSaveScenario: String
+    val mortAiCompare: String
+    val mortSavedTitle: (Int) -> String
+    val mortNoScenariosTitle: String
+    val mortNoScenariosSub: String
+    val mortSaveDialogTitle: String
+    val mortScenarioLabel: String
+    val mortScenarioHint: String
+    val mortMonthlyCol: String
+    val mortDefaultLabel: String
 
     // Savings Planner
-    val savTitle: String,
-    val savSubtitle: String,
-    val savNewGoal: String,
-    val savTotalSaved: String,
-    val savMonthlyPace: String,
-    val savActiveGoals: String,
-    val savEfTitle: String,
-    val savEfShortfall: (String) -> String,
-    val savEfFullyFunded: (String) -> String,
-    val savEfNeedExpenses: (Int) -> String,
-    val savProjectionsTitle: String,
-    val savNoGoalsTitle: String,
-    val savNoGoalsSub: String,
-    val savAddFirstGoal: String,
-    val savOnTrack: String,
-    val savNeedsMore: (String) -> String,
-    val savOver50Yrs: String,
-    val savGoalReached: String,
-    val savMonthsToTarget: (Int) -> String,
-    val savProjected: (String) -> String,
-    val savInterestEarned: (String) -> String,
-    val savNewGoalDialogTitle: String,
-    val savGoalName: String,
-    val savGoalNameHint: String,
-    val savTarget: String,
-    val savSaved: String,
-    val savMonthly: String,
-    val savApy: String,
-    val savHorizonMonths: String,
-    val savDepositTitle: (String) -> String,
-    val savDepositAmount: String,
-    val savApyHorizonLine: (String, Double, Long) -> String,
+    val savTitle: String
+    val savSubtitle: String
+    val savNewGoal: String
+    val savTotalSaved: String
+    val savMonthlyPace: String
+    val savActiveGoals: String
+    val savEfTitle: String
+    val savEfShortfall: (String) -> String
+    val savEfFullyFunded: (String) -> String
+    val savEfNeedExpenses: (Int) -> String
+    val savProjectionsTitle: String
+    val savNoGoalsTitle: String
+    val savNoGoalsSub: String
+    val savAddFirstGoal: String
+    val savOnTrack: String
+    val savNeedsMore: (String) -> String
+    val savOver50Yrs: String
+    val savGoalReached: String
+    val savMonthsToTarget: (Int) -> String
+    val savProjected: (String) -> String
+    val savInterestEarned: (String) -> String
+    val savNewGoalDialogTitle: String
+    val savGoalName: String
+    val savGoalNameHint: String
+    val savTarget: String
+    val savSaved: String
+    val savMonthly: String
+    val savApy: String
+    val savHorizonMonths: String
+    val savDepositTitle: (String) -> String
+    val savDepositAmount: String
+    val savApyHorizonLine: (String, Double, Long) -> String
 
     // Expense Tracker
-    val expTitle: String,
-    val expSubtitle: String,
-    val expSpent: String,
-    val expIncome: String,
-    val expExpenses: String,
-    val expNet: String,
-    val expTopPrefix: String,
-    val expBudgetsTitle: String,
-    val expSetLimit: String,
-    val expNoBudgetsTitle: (String) -> String,
-    val expNoBudgetsSub: String,
-    val expTransactionsTitle: String,
-    val expFilterAll: String,
-    val expFilterIncome: String,
-    val expFilterExpense: String,
-    val expNoEntriesTitle: String,
-    val expNoEntriesSub: (String) -> String,
-    val expAddEntry: String,
-    val expDescription: String,
-    val expAmount: String,
-    val expNoteOptional: String,
-    val expCategory: String,
-    val expBudgetDialogTitle: String,
-    val expMonthlyLimit: String,
+    val expTitle: String
+    val expSubtitle: String
+    val expSpent: String
+    val expIncome: String
+    val expExpenses: String
+    val expNet: String
+    val expTopPrefix: String
+    val expBudgetsTitle: String
+    val expSetLimit: String
+    val expNoBudgetsTitle: (String) -> String
+    val expNoBudgetsSub: String
+    val expTransactionsTitle: String
+    val expFilterAll: String
+    val expFilterIncome: String
+    val expFilterExpense: String
+    val expNoEntriesTitle: String
+    val expNoEntriesSub: (String) -> String
+    val expAddEntry: String
+    val expDescription: String
+    val expAmount: String
+    val expNoteOptional: String
+    val expCategory: String
+    val expBudgetDialogTitle: String
+    val expMonthlyLimit: String
 
     // AI Assistant
-    val aiSubtitle: String,
-    val aiClear: String,
-    val aiEmptyTitle: String,
-    val aiEmptySub: String,
-    val aiAnalyzing: String,
-    val aiInputHint: String,
-    val aiSuggestedPrompts: List<String>,
+    val aiSubtitle: String
+    val aiClear: String
+    val aiEmptyTitle: String
+    val aiEmptySub: String
+    val aiAnalyzing: String
+    val aiInputHint: String
+    val aiSuggestedPrompts: List<String>
 
     // Plans & Profile
-    val plansTitle: String,
-    val plansSubtitle: String,
-    val plansBillingNotice: String,
-    val plansCurrent: String,
-    val plansPendingBtn: String,
-    val planFreeName: String,
-    val planFreePeriod: String,
-    val planFreeFeatures: List<String>,
-    val planPremiumName: String,
-    val planPremiumPeriod: String,
-    val planPremiumBadge: String,
-    val planPremiumFeatures: List<String>,
-    val planKitName: String,
-    val planKitPeriod: String,
-    val planKitBadge: String,
-    val planKitFeatures: List<String>,
-    val planBundleName: String,
-    val billingMonthlyLabel: String,
-    val billingAnnualLabel: String,
-    val billingSaveBadge: (Int) -> String,
-    val billingPriceUnavailable: String,
-    val billingSubscribeCta: String,
-    val billingProcessingCta: String,
-    val billingCurrentPlanCta: String,
-    val billingRestoreCta: String,
-    val billingManageCta: String,
-    val billingRefreshCta: String,
-    val billingBackendUnconfigured: String,
-    val billingAutoRenewDisclosure: String,
-    val billingSameFeaturesNote: String,
-    val billingAiQuotaLine: (Int) -> String,
-    val billingLegacyNote: String,
-    val billingStatusActive: String,
-    val billingStatusGrace: String,
-    val billingStatusCanceled: String,
-    val billingStatusPending: String,
-    val billingStatusIncomplete: String,
-    val billingStatusOnHold: String,
-    val billingStatusPaused: String,
-    val billingStatusExpired: String,
-    val billingStatusRevoked: String,
-    val billingStatusFree: String,
-    val billingExpiryLabel: (String) -> String,
-    val billingCancelAtPeriodEndNote: String,
-    val billingRetryVerifyCta: String,
-    val billingFbSuccess: String,
-    val billingFbPending: String,
-    val billingFbCanceled: String,
-    val billingFbRestoreSuccess: String,
-    val billingFbRestoreEmpty: String,
-    val billingFbPlayUnavailable: String,
-    val billingFbProductUnavailable: String,
-    val billingFbAlreadyOwned: String,
-    val billingFbInvalidPurchase: String,
-    val billingFbAccountMismatch: String,
-    val billingFbTokenOtherAccount: String,
-    val billingFbUnauthorized: String,
-    val billingFbAppCheck: String,
-    val billingFbEmailUnverified: String,
-    val billingFbGooglePlayApiError: String,
-    val billingFbTimeout: String,
-    val billingFbNetwork: String,
-    val billingFbServiceUnavailable: String,
-    val billingFbAccountRegistrationRequired: String,
-    val billingFbRejected: String,
-    val billingOpenPlayError: String,
+    val plansTitle: String
+    val plansSubtitle: String
+    val plansBillingNotice: String
+    val plansCurrent: String
+    val plansPendingBtn: String
+    val planFreeName: String
+    val planFreePeriod: String
+    val planFreeFeatures: List<String>
+    val planPremiumName: String
+    val planPremiumPeriod: String
+    val planPremiumBadge: String
+    val planPremiumFeatures: List<String>
+    val planKitName: String
+    val planKitPeriod: String
+    val planKitBadge: String
+    val planKitFeatures: List<String>
+    val planBundleName: String
+    val billingMonthlyLabel: String
+    val billingAnnualLabel: String
+    val billingSaveBadge: (Int) -> String
+    val billingPriceUnavailable: String
+    val billingSubscribeCta: String
+    val billingProcessingCta: String
+    val billingCurrentPlanCta: String
+    val billingRestoreCta: String
+    val billingManageCta: String
+    val billingRefreshCta: String
+    val billingBackendUnconfigured: String
+    val billingAutoRenewDisclosure: String
+    val billingSameFeaturesNote: String
+    val billingAiQuotaLine: (Int) -> String
+    val billingLegacyNote: String
+    val billingStatusActive: String
+    val billingStatusGrace: String
+    val billingStatusCanceled: String
+    val billingStatusPending: String
+    val billingStatusIncomplete: String
+    val billingStatusOnHold: String
+    val billingStatusPaused: String
+    val billingStatusExpired: String
+    val billingStatusRevoked: String
+    val billingStatusFree: String
+    val billingExpiryLabel: (String) -> String
+    val billingCancelAtPeriodEndNote: String
+    val billingRetryVerifyCta: String
+    val billingFbSuccess: String
+    val billingFbPending: String
+    val billingFbCanceled: String
+    val billingFbRestoreSuccess: String
+    val billingFbRestoreEmpty: String
+    val billingFbPlayUnavailable: String
+    val billingFbProductUnavailable: String
+    val billingFbAlreadyOwned: String
+    val billingFbInvalidPurchase: String
+    val billingFbAccountMismatch: String
+    val billingFbTokenOtherAccount: String
+    val billingFbUnauthorized: String
+    val billingFbAppCheck: String
+    val billingFbEmailUnverified: String
+    val billingFbGooglePlayApiError: String
+    val billingFbTimeout: String
+    val billingFbNetwork: String
+    val billingFbServiceUnavailable: String
+    val billingFbAccountRegistrationRequired: String
+    val billingFbRejected: String
+    val billingOpenPlayError: String
 
-    val profTitle: String,
-    val profDisplayName: String,
-    val profBaselineIncome: String,
-    val profEfTarget: String,
-    val profSave: String,
-    val profBackendTitle: String,
-    val profBackendSub: String,
-    val profBackendUrlLabel: String,
-    val profTestHealth: String,
-    val profNotConnected: String,
-    val profChecking: String,
-    val profConnected: (String) -> String,
-    val profInvalidUrl: String,
-    val profSignOut: String,
+    val profTitle: String
+    val profDisplayName: String
+    val profBaselineIncome: String
+    val profEfTarget: String
+    val profSave: String
+    val profBackendTitle: String
+    val profBackendSub: String
+    val profBackendUrlLabel: String
+    val profTestHealth: String
+    val profNotConnected: String
+    val profChecking: String
+    val profConnected: (String) -> String
+    val profInvalidUrl: String
+    val profSignOut: String
 
     // Enum Labels
-    val txTypeIncome: String,
-    val txTypeExpense: String,
-    val catSalary: String,
-    val catFreelance: String,
-    val catRental: String,
-    val catInvestments: String,
-    val catOtherIncome: String,
-    val catHousing: String,
-    val catGroceries: String,
-    val catTransport: String,
-    val catDining: String,
-    val catUtilities: String,
-    val catHealth: String,
-    val catEntertainment: String,
-    val catShopping: String,
-    val catSubscriptions: String,
-    val catEducation: String,
-    val catSavingsTransfer: String,
-    val catOtherExpense: String,
-    val goalEmergency: String,
-    val goalHomeDeposit: String,
-    val goalTravel: String,
-    val goalRetirement: String,
-    val goalEducation: String,
-    val goalCustom: String,
-    val rateFixed: String,
-    val rateVariable: String,
-    val rateMixed: String,
-    val condResale: String,
-    val condNewBuild: String,
-    val affordComfortable: String,
-    val affordCaution: String,
-    val affordStretched: String,
-    val affordUnknown: String,
+    val txTypeIncome: String
+    val txTypeExpense: String
+    val catSalary: String
+    val catFreelance: String
+    val catRental: String
+    val catInvestments: String
+    val catOtherIncome: String
+    val catHousing: String
+    val catGroceries: String
+    val catTransport: String
+    val catDining: String
+    val catUtilities: String
+    val catHealth: String
+    val catEntertainment: String
+    val catShopping: String
+    val catSubscriptions: String
+    val catEducation: String
+    val catSavingsTransfer: String
+    val catOtherExpense: String
+    val goalEmergency: String
+    val goalHomeDeposit: String
+    val goalTravel: String
+    val goalRetirement: String
+    val goalEducation: String
+    val goalCustom: String
+    val rateFixed: String
+    val rateVariable: String
+    val rateMixed: String
+    val condResale: String
+    val condNewBuild: String
+    val affordComfortable: String
+    val affordCaution: String
+    val affordStretched: String
+    val affordUnknown: String
 
     // Sprint 1 — Error, Auth & Snackbar Localization
-    val errorLabel: String,
-    val sendLabel: String,
-    val errQuotaExceeded: String,
-    val errPermissionDenied: String,
-    val errCloudUnavailable: String,
-    val errInvalidInput: String,
-    val errCloudGeneric: String,
-    val authErrMissingActivity: String,
-    val authErrMissingConfig: String,
-    val authErrNoCredentials: String,
-    val authErrUnexpectedCredential: String,
-    val authErrSignInFailed: String,
-    val snackProfileUpdated: String,
-    val snackTxSaved: (String) -> String,
-    val snackTxRemoved: String,
-    val snackBudgetUpdated: (String) -> String,
-    val snackGoalAdded: String,
-    val snackGoalDeposit: (String) -> String,
-    val snackGoalDeleted: String,
-    val snackScenarioPriceMin: String,
-    val snackScenarioDownPaymentMax: String,
-    val snackScenarioSaved: (String) -> String,
-    val snackScenarioRemoved: String,
-    val snackScenarioLoaded: (String) -> String,
-    val snackAiCleared: String,
-    val snackAiSaveFailed: String,
+    val errorLabel: String
+    val sendLabel: String
+    val errQuotaExceeded: String
+    val errPermissionDenied: String
+    val errCloudUnavailable: String
+    val errInvalidInput: String
+    val errCloudGeneric: String
+    val authErrMissingActivity: String
+    val authErrMissingConfig: String
+    val authErrNoCredentials: String
+    val authErrUnexpectedCredential: String
+    val authErrSignInFailed: String
+    val snackProfileUpdated: String
+    val snackTxSaved: (String) -> String
+    val snackTxRemoved: String
+    val snackBudgetUpdated: (String) -> String
+    val snackGoalAdded: String
+    val snackGoalDeposit: (String) -> String
+    val snackGoalDeleted: String
+    val snackScenarioPriceMin: String
+    val snackScenarioDownPaymentMax: String
+    val snackScenarioSaved: (String) -> String
+    val snackScenarioRemoved: String
+    val snackScenarioLoaded: (String) -> String
+    val snackAiCleared: String
+    val snackAiSaveFailed: String
 
     // Sprint 1 — Income Breakdown & Tax Warnings
-    val homeBaselinePlusExtra: (String, String) -> String,
-    val mortCatastroWarning: String,
-    val mortEligibilityCheckbox: String,
-    val mortNoReducedRate: String,
-    val mortTaxConfirmBadge: String,
-    val mortTaxVerifiedBadge: (String, String) -> String,
-    val mortTaxSourceLine: (String, String) -> String,
-    val mortAffordSavingsNote: (String, String) -> String,
+    val homeBaselinePlusExtra: (String, String) -> String
+    val mortCatastroWarning: String
+    val mortEligibilityCheckbox: String
+    val mortNoReducedRate: String
+    val mortTaxConfirmBadge: String
+    val mortTaxVerifiedBadge: (String, String) -> String
+    val mortTaxSourceLine: (String, String) -> String
+    val mortAffordSavingsNote: (String, String) -> String
 
     // Sprint 1 — AI Usage Limits
-    val aiRemainingBadge: (Int, Int) -> String,
-    val aiLimitReachedTitle: String,
-    val aiLimitReachedBody: (Int) -> String,
-    val aiCooldownMsg: (Int) -> String,
-    val aiEmptyResponse: String,
-    val aiTimeoutError: String,
-    val aiGenericError: String,
-    val aiLocalLimitNote: String,
-    val aiViewPlans: String,
+    val aiRemainingBadge: (Int, Int) -> String
+    val aiLimitReachedTitle: String
+    val aiLimitReachedBody: (Int) -> String
+    val aiCooldownMsg: (Int) -> String
+    val aiEmptyResponse: String
+    val aiTimeoutError: String
+    val aiGenericError: String
+    val aiLocalLimitNote: String
+    val aiViewPlans: String
 
     // Sprint 2B — LTV, Savings Breakdown, Validation & RGPD AI Consent
-    val mortAvailableSavings: String,
-    val mortDesiredDownPayment: String,
-    val mortMaxLtvTitle: (Int) -> String,
-    val mortMaxLtvAssumptionNote: String,
-    val mortRemainingSavings: String,
-    val mortSavingsShortfall: String,
-    val mortLtvComparisonTitle: String,
-    val mortLtvPresetLabel: (Int) -> String,
-    val mortCashPresetLabel: String,
-    val mortOwnCashNeeded: String,
-    val mortFinancedAmount: String,
-    val mortCoveredBySavings: String,
-    val mortExtraSavingsNeeded: (String) -> String,
-    val mortBankApprovalDisclaimer: String,
-    val mortPrimaryAjdToggle: (Double) -> String,
-    val mortPrimaryAjdSub: String,
-    val mortTotalBaseJumpWarning: String,
-    val mortLtvExceededBanner: (String, Int) -> String,
-    val mortConstraintSavings: String,
-    val mortConstraintIncome: String,
-    val mortConstraintLtv: String,
-    val mortMaxPriceConstraintLine: (String, String) -> String,
-    val errFixInvalidFields: String,
-    val errTitleRequired: String,
-    val errAmountPositive: String,
-    val errInvalidMonths: String,
-    val aiConsentTitle: String,
-    val aiConsentBody: String,
-    val aiConsentDataItems: List<String>,
-    val aiConsentAccept: String,
-    val aiConsentDecline: String,
-    val aiConsentDeclinedTitle: String,
-    val aiConsentDeclinedBody: String,
-    val aiConsentEnableAgain: String,
-    val aiConsentRevoke: String,
-    val aiConsentRequiredSnack: String,
-    val aiLocalQuotaDisclaimer: String,
+    val mortAvailableSavings: String
+    val mortDesiredDownPayment: String
+    val mortMaxLtvTitle: (Int) -> String
+    val mortMaxLtvAssumptionNote: String
+    val mortRemainingSavings: String
+    val mortSavingsShortfall: String
+    val mortLtvComparisonTitle: String
+    val mortLtvPresetLabel: (Int) -> String
+    val mortCashPresetLabel: String
+    val mortOwnCashNeeded: String
+    val mortFinancedAmount: String
+    val mortCoveredBySavings: String
+    val mortExtraSavingsNeeded: (String) -> String
+    val mortBankApprovalDisclaimer: String
+    val mortPrimaryAjdToggle: (Double) -> String
+    val mortPrimaryAjdSub: String
+    val mortTotalBaseJumpWarning: String
+    val mortLtvExceededBanner: (String, Int) -> String
+    val mortConstraintSavings: String
+    val mortConstraintIncome: String
+    val mortConstraintLtv: String
+    val mortMaxPriceConstraintLine: (String, String) -> String
+    val errFixInvalidFields: String
+    val errTitleRequired: String
+    val errAmountPositive: String
+    val errInvalidMonths: String
+    val aiConsentTitle: String
+    val aiConsentBody: String
+    val aiConsentDataItems: List<String>
+    val aiConsentAccept: String
+    val aiConsentDecline: String
+    val aiConsentDeclinedTitle: String
+    val aiConsentDeclinedBody: String
+    val aiConsentEnableAgain: String
+    val aiConsentRevoke: String
+    val aiConsentRequiredSnack: String
+    val aiLocalQuotaDisclaimer: String
 
     // Sprint 3C — Backend AI Integration, Authoritative Quotas & Error States
-    val aiBackendNotConfiguredTitle: String,
-    val aiBackendNotConfiguredBody: String,
-    val aiBackendNotConnectedBadge: String,
-    val aiServerPausedBadge: String,
-    val aiPlanQuotaLine: (String, Int, Int, Int) -> String,
-    val aiQuotaLoading: String,
-    val aiEmailNotVerifiedError: String,
-    val aiUnauthorizedError: String,
-    val aiAppCheckError: String,
-    val aiForbiddenError: String,
-    val aiConflictInFlightError: String,
-    val aiServiceDisabledTitle: String,
-    val aiServiceDisabledBody: String,
-    val aiNetworkError: String,
-    val aiBadRequestError: String,
-    val aiRetryAction: String,
-    val aiConsentSyncFailed: String,
-    val aiConsentBackendNote: String,
-)
-
-val SpanishStrings = FinanToolStrings(
-    ok = "OK",
-    cancel = "Cancelar",
-    save = "Guardar",
-    add = "Añadir",
-    create = "Crear",
-    delete = "Eliminar",
-    deposit = "Aportar",
-    perMonthShort = "/mes",
-    monthsShort = "meses",
-    yearsShort = "años",
-    spain = "España",
-    languageLabel = "Idioma",
-
-    navHome = "Inicio",
-    navMortgage = "Hipoteca",
-    navSavings = "Ahorro",
-    navExpenses = "Gastos",
-    navAi = "IA",
-
-    authHeadline = "Controla tu dinero y tu hipoteca en España.",
-    authSubtitle = "Registra tus ingresos y gastos, planifica tus metas de ahorro, calcula ITP/IVA en las 17 comunidades autónomas y recibe ayuda con IA.",
-    authFeat1Title = "Calculadora Hipotecaria (17 CCAA)",
-    authFeat1Sub = "ITP, IVA, IGIC, AJD, notaría, registro y esfuerzo 35%.",
-    authFeat2Title = "Ahorro y Presupuestos",
-    authFeat2Sub = "Fondo de emergencia, metas compuestas y límites mensuales.",
-    authFeat3Title = "Asistente Financiero con Gemini",
-    authFeat3Sub = "Comparativas hipotecarias y consejos adaptados a ti.",
-    authContinueGoogle = "Continuar con Google",
-    authCheckingSession = "Comprobando sesión…",
-    authSigningIn = "Iniciando sesión…",
-    authFooterSecurity = "Sincronización privada protegida por cuenta con Firebase",
-
-    homeGreetingPrefix = "Hola",
-    homeFallbackName = "bienvenido",
-    homePlanSuffix = "plan",
-    homePlansChip = "Planes",
-    homeAvailableSavings = "Ahorro disponible",
-    homeSavedBadgeSuffix = "ahorrado",
-    homeIncomeHint = "Toca Perfil o Gastos para indicar tus ingresos mensuales.",
-    homeMonthlyIncome = "Ingresos mensuales",
-    homeMonthlyExpenses = "Gastos mensuales",
-    quickLog = "Registrar",
-    quickMortgage = "Hipoteca",
-    quickGoals = "Metas",
-    quickAskAi = "Preguntar IA",
-    quickAiPrompt = "Analiza mi flujo de caja de este mes y dime una mejora concreta.",
-    homeEfTitle = "Fondo de Emergencia",
-    homeEfTargetPrefix = "Objetivo:",
-    homeEfTargetSuffix = "meses de gastos",
-    homeEfSavedSuffix = "ahorrado",
-    homeEfGoalPrefix = "Meta",
-    homeEfAddExpenses = "Añade gastos para calcular",
-    homeSpotlightBadge = "HIPOTECA ESPAÑA",
-    homeSpotlightTitle = "Calcula el coste real de compra",
-    homeSpotlightSub = "Compara ITP, IVA, AJD, notaría y regla del 35% del Banco de España.",
-    homeGoalsTitle = "Metas de Ahorro",
-    homeManage = "Gestionar",
-    homeNoGoalsTitle = "Sin metas de ahorro aún",
-    homeNoGoalsSub = "Crea una meta para la entrada del piso o tu fondo de emergencia.",
-    homeCreateGoal = "Crear meta",
-    homeRecentTitle = "Actividad Reciente",
-    homeSeeAll = "Ver todo",
-    homeNoEntriesTitle = "Sin movimientos este mes",
-    homeNoEntriesSub = "Registra tu nómina o gastos diarios para ver analíticas y presupuestos.",
-    homeAddTransaction = "Añadir movimiento",
-    homeOf = "de",
-
-    mortTitle = "Hipoteca en España",
-    mortSubtitle = "Sistema francés · ITP/IVA/IGIC/AJD · Regla del 35%",
-    mortEstMonthly = "Cuota mensual estimada",
-    mortLoan = "Préstamo",
-    mortLtv = "LTV",
-    mortCashNeeded = "Efectivo nec.",
-    mortDti = "Esfuerzo",
-    mortLtvWarning = "LTV superior al 80%: la mayoría de bancos en España exigen ≥20% de entrada salvo aval público.",
-    mortParamsTitle = "Datos de la hipoteca",
-    mortPropertyPrice = "Precio vivienda (€)",
-    mortDownPayment = "Entrada aportada (€)",
-    mortInterestTin = "Interés TIN (%)",
-    mortDurationPrefix = "Plazo:",
-    mortRateType = "Tipo de interés",
-    mortCondition = "Estado de la vivienda",
-    mortRegionLabel = "Comunidad Autónoma",
-    mortYoungBuyerTitle = "ITP reducido comprador joven (est.)",
-    mortYoungBuyerSub = { rate -> "Aplica tipo orientativo ($rate%) sujeto a límites de edad e ingresos." },
-    mortAffordTitle = "Capacidad de pago",
-    mortNetIncome = "Ingresos netos (€/mes)",
-    mortExistingDebt = "Otras deudas (€/mes)",
-    mortCostsTitle = { region -> "Gastos de compra ($region)" },
-    mortNotary = "Notaría (estimación)",
-    mortRegistry = "Registro de la Propiedad (est.)",
-    mortGestoria = "Gestoría",
-    mortValuation = "Tasación (estimación)",
-    mortTotalTaxesFees = "Total impuestos y gastos",
-    mortTotalCash = "Total efectivo necesario",
-    mortTotalInterest = { yrs -> "Total intereses en $yrs años" },
-    mortMaxAffordable = "Precio máximo asumible (35% DTI)",
-    mortEstimateNote = "Estimación orientativa. Los tipos exactos de ITP/AJD, bonificaciones, aranceles y condiciones dependen de tu CCAA y de la oferta FEIN del banco.",
-    mortAmortTitle = "Amortización acumulada",
-    mortPrincipal = "Capital",
-    mortInterest = "Intereses",
-    mortSaveScenario = "Guardar escenario",
-    mortAiCompare = "Comparar IA",
-    mortSavedTitle = { count -> "Escenarios guardados ($count)" },
-    mortNoScenariosTitle = "Compara ofertas cara a cara",
-    mortNoScenariosSub = "Guarda dos o más escenarios (ej. Fija 3,0% vs Mixta 2,6% o Madrid vs Andalucía) para comparar el coste total.",
-    mortSaveDialogTitle = "Guardar escenario hipotecario",
-    mortScenarioLabel = "Nombre del escenario",
-    mortScenarioHint = "ej., Fija 3,1% Madrid",
-    mortMonthlyCol = "Cuota",
-    mortDefaultLabel = "Mi vivienda en España",
-
-    savTitle = "Planificador de Ahorro",
-    savSubtitle = "Metas, fondo de emergencia y proyecciones",
-    savNewGoal = "Nueva meta",
-    savTotalSaved = "Total ahorrado en metas",
-    savMonthlyPace = "Aportación mensual",
-    savActiveGoals = "Metas activas",
-    savEfTitle = "Colchón de Emergencia",
-    savEfShortfall = { amt -> "Crea una meta de tipo «Fondo de emergencia». Falta: $amt." },
-    savEfFullyFunded = { amt -> "¡Objetivo de $amt completado!" },
-    savEfNeedExpenses = { mo -> "Registra tus gastos mensuales para calcular tu colchón de $mo meses." },
-    savProjectionsTitle = "Proyecciones de metas",
-    savNoGoalsTitle = "Empieza tu primera meta",
-    savNoGoalsSub = "Planifica la entrada de tu piso, tu fondo de emergencia o inversión a largo plazo.",
-    savAddFirstGoal = "Crear primera meta",
-    savOnTrack = "En objetivo",
-    savNeedsMore = { extra -> "Falta +$extra/mes" },
-    savOver50Yrs = ">50 años a este ritmo",
-    savGoalReached = "¡Meta alcanzada!",
-    savMonthsToTarget = { mo -> "$mo meses para lograrlo" },
-    savProjected = { amt -> "Proyectado ($amt)" },
-    savInterestEarned = { amt -> "Interés (+$amt)" },
-    savNewGoalDialogTitle = "Nueva Meta de Ahorro",
-    savGoalName = "Nombre de la meta",
-    savGoalNameHint = "ej., Entrada piso Madrid",
-    savTarget = "Objetivo (€)",
-    savSaved = "Ahorrado (€)",
-    savMonthly = "Mensual (€)",
-    savApy = "TIN/TAE (%)",
-    savHorizonMonths = "Plazo (meses)",
-    savDepositTitle = { name -> "Aportar a $name" },
-    savDepositAmount = "Importe (€)",
-    savApyHorizonLine = { type, apy, months -> "$type · $apy% anual · plazo $months meses" },
-
-    expTitle = "Gastos y Presupuestos",
-    expSubtitle = "Ingresos, analíticas y límites por categoría",
-    expSpent = "Gastado",
-    expIncome = "Ingresos",
-    expExpenses = "Gastos",
-    expNet = "Balance",
-    expTopPrefix = "Mayor:",
-    expBudgetsTitle = "Presupuestos Mensuales",
-    expSetLimit = "Fijar límite",
-    expNoBudgetsTitle = { month -> "Sin límites en $month" },
-    expNoBudgetsSub = "Toca para fijar topes en Supermercado, Restaurantes, Vivienda u Ocio.",
-    expTransactionsTitle = "Movimientos",
-    expFilterAll = "Todos",
-    expFilterIncome = "Ingresos",
-    expFilterExpense = "Gastos",
-    expNoEntriesTitle = "Sin movimientos",
-    expNoEntriesSub = { month -> "Añade tu nómina, alquiler, compra en Mercadona o suscripciones en $month." },
-    expAddEntry = "Nuevo movimiento",
-    expDescription = "Concepto",
-    expAmount = "Importe (€)",
-    expNoteOptional = "Nota (opcional)",
-    expCategory = "Categoría",
-    expBudgetDialogTitle = "Fijar límite mensual",
-    expMonthlyLimit = "Límite mensual (€)",
-
-    aiSubtitle = "Asistente de finanzas e hipotecas en España",
-    aiClear = "Borrar conversación",
-    aiEmptyTitle = "Pregunta sobre tus finanzas",
-    aiEmptySub = "Puedo analizar tu mes actual, tus metas de ahorro y tus escenarios hipotecarios guardados.",
-    aiAnalyzing = "Analizando tus datos…",
-    aiInputHint = "Pregunta sobre gastos, impuestos o hipotecas…",
-    aiSuggestedPrompts = listOf(
-        "Compara hipoteca fija vs variable en España ahora",
-        "Revisa mi presupuesto mensual y busca 200 € de ahorro",
-        "Explica ITP vs IVA + AJD al comprar en Madrid vs Cataluña",
-        "¿Cuánto tardaré en completar mi fondo de emergencia de 6 meses?",
-    ),
-
-    plansTitle = "FinanTool Premium",
-    plansSubtitle = "Una sola suscripción (mensual o anual) con las mismas funciones Premium y verificación segura en servidor.",
-    plansBillingNotice = "Los precios mostrados proceden directamente de Google Play cuando la tienda y el backend están disponibles.",
-    plansCurrent = "Plan actual",
-    plansPendingBtn = "No disponible en este entorno",
-    planFreeName = "Gratis",
-    planFreePeriod = "Para siempre",
-    planFreeFeatures = listOf(
-        "Panel financiero, ingresos, gastos y presupuestos",
-        "Calculadora hipotecaria e impuestos de España",
-        "Metas de ahorro y fondo de emergencia",
-        "5 consultas diarias al Asistente IA",
-    ),
-    planPremiumName = "FinanTool Premium",
-    planPremiumPeriod = "al mes",
-    planPremiumBadge = "RECOMENDADO",
-    planPremiumFeatures = listOf(
-        "50 consultas diarias al Asistente IA",
-        "Todas las calculadoras, presupuestos y metas",
-        "Sincronización segura entre dispositivos Android",
-        "Mismo acceso en plan mensual y plan anual",
-    ),
-    planKitName = "Kit Comprador (heredado)",
-    planKitPeriod = "acceso heredado",
-    planKitBadge = "HEREDADO",
-    planKitFeatures = listOf(
-        "Tus datos y acceso heredado se conservan intactos",
-    ),
-    planBundleName = "Premium + Kit (heredado)",
-    billingMonthlyLabel = "Mensual",
-    billingAnnualLabel = "Anual",
-    billingSaveBadge = { pct -> "Ahorra $pct%" },
-    billingPriceUnavailable = "Precio disponible en Google Play",
-    billingSubscribeCta = "Suscribirse con Google Play",
-    billingProcessingCta = "Procesando…",
-    billingCurrentPlanCta = "Plan activo",
-    billingRestoreCta = "Restaurar compras",
-    billingManageCta = "Gestionar suscripción en Google Play",
-    billingRefreshCta = "Actualizar estado",
-    billingBackendUnconfigured = "Backend no configurado todavía (FINANTOOL_API_BASE_URL vacío). Las compras y la verificación de suscripciones permanecen desactivadas hasta conectar staging.",
-    billingAutoRenewDisclosure = "La suscripción se renueva automáticamente salvo que la canceles desde Google Play al menos 24 h antes del final del periodo actual. FinanTool no realiza cobros fuera de Google Play ni cancela suscripciones directamente desde la app.",
-    billingSameFeaturesNote = "Los planes mensual y anual desbloquean exactamente las mismas funciones Premium.",
-    billingAiQuotaLine = { limit -> "Cuota IA: $limit consultas/día" },
-    billingLegacyNote = "Tu plan heredado se mantiene intacto y no se elimina ningún dato.",
-    billingStatusActive = "Activa",
-    billingStatusGrace = "Periodo de gracia",
-    billingStatusCanceled = "Cancelada (vigente)",
-    billingStatusPending = "Pago pendiente",
-    billingStatusIncomplete = "Pago incompleto",
-    billingStatusOnHold = "En espera de pago",
-    billingStatusPaused = "En pausa",
-    billingStatusExpired = "Expirada",
-    billingStatusRevoked = "Revocada",
-    billingStatusFree = "Plan Gratis",
-    billingExpiryLabel = { date -> "Vigente hasta: $date" },
-    billingCancelAtPeriodEndNote = "Renovación automática desactivada. Mantendrás Premium hasta el final del periodo.",
-    billingRetryVerifyCta = "Reintentar verificación",
-    billingFbSuccess = "Suscripción verificada por el servidor. Ya tienes acceso Premium.",
-    billingFbPending = "Tu pago está pendiente de confirmación en Google Play. Premium se activará automáticamente cuando el servidor lo verifique.",
-    billingFbCanceled = "Compra cancelada. No se ha realizado ningún cargo.",
-    billingFbRestoreSuccess = "Suscripción restaurada y verificada correctamente.",
-    billingFbRestoreEmpty = "No se encontraron suscripciones activas para esta cuenta.",
-    billingFbPlayUnavailable = "Google Play Billing no está disponible en este dispositivo o sesión.",
-    billingFbProductUnavailable = "El producto finantool_premium aún no está disponible en Google Play.",
-    billingFbAlreadyOwned = "Ya tienes esta suscripción activa. Pulsa «Restaurar compras» para sincronizar.",
-    billingFbInvalidPurchase = "Los datos de la compra no son válidos. Actualiza el estado o inténtalo de nuevo.",
-    billingFbAccountMismatch = "Esta compra no corresponde a la cuenta autenticada actual.",
-    billingFbTokenOtherAccount = "Esta compra ya está vinculada a otra cuenta de FinanTool.",
-    billingFbUnauthorized = "Tu sesión ha caducado. Vuelve a iniciar sesión e inténtalo de nuevo.",
-    billingFbAppCheck = "No se pudo verificar la integridad de la app (App Check).",
-    billingFbEmailUnverified = "Verifica tu correo electrónico antes de activar la suscripción.",
-    billingFbGooglePlayApiError = "No se pudo confirmar la compra con Google Play en este momento. Pulsa «Reintentar verificación» en unos segundos.",
-    billingFbTimeout = "Tiempo de espera agotado al verificar la suscripción. No se ha concedido acceso local.",
-    billingFbNetwork = "Error de conexión al verificar la suscripción. No se ha concedido acceso local.",
-    billingFbServiceUnavailable = "El servicio de verificación de suscripciones no está disponible temporalmente.",
-    billingFbAccountRegistrationRequired = "Sincroniza el estado de tu cuenta con el servidor antes de iniciar la compra.",
-    billingFbRejected = "El servidor no pudo validar la compra. Si te han cobrado, pulsa «Restaurar compras».",
-    billingOpenPlayError = "No se pudo abrir Google Play Store en este dispositivo.",
-
-    profTitle = "Perfil y Ajustes",
-    profDisplayName = "Nombre visible",
-    profBaselineIncome = "Ingresos netos base (€/mes)",
-    profEfTarget = "Fondo (meses)",
-    profSave = "Guardar perfil",
-    profBackendTitle = "Backend Express / Cloud Run existente",
-    profBackendSub = "Opcional: introduce la URL verificada de fjor21/finantool para probar /health vía Retrofit. Firestore y Gemini siguen funcionando de forma nativa.",
-    profBackendUrlLabel = "URL base (https://…)",
-    profTestHealth = "Probar /health",
-    profNotConnected = "Sin conectar",
-    profChecking = "Comprobando…",
-    profConnected = { s -> "Conectado ($s)" },
-    profInvalidUrl = "Introduce una URL https:// válida.",
-    profSignOut = "Cerrar sesión",
-
-    txTypeIncome = "Ingreso",
-    txTypeExpense = "Gasto",
-    catSalary = "Nómina",
-    catFreelance = "Autónomo",
-    catRental = "Alquiler cobr.",
-    catInvestments = "Inversiones",
-    catOtherIncome = "Otro ingreso",
-    catHousing = "Vivienda",
-    catGroceries = "Supermercado",
-    catTransport = "Transporte",
-    catDining = "Restaurantes",
-    catUtilities = "Suministros",
-    catHealth = "Salud",
-    catEntertainment = "Ocio",
-    catShopping = "Compras",
-    catSubscriptions = "Suscripciones",
-    catEducation = "Educación",
-    catSavingsTransfer = "Ahorro",
-    catOtherExpense = "Otros",
-    goalEmergency = "Fondo de emergencia",
-    goalHomeDeposit = "Entrada vivienda",
-    goalTravel = "Viajes",
-    goalRetirement = "Jubilación",
-    goalEducation = "Educación",
-    goalCustom = "Personalizada",
-    rateFixed = "Fija",
-    rateVariable = "Variable",
-    rateMixed = "Mixta",
-    condResale = "Segunda mano (ITP)",
-    condNewBuild = "Obra nueva (IVA/IGIC)",
-    affordComfortable = "Cómoda (≤30%)",
-    affordCaution = "Asumible (30–35%)",
-    affordStretched = "Tensa (>35%)",
-    affordUnknown = "Añade ingresos",
-
-    errorLabel = "Error",
-    sendLabel = "Enviar",
-    errQuotaExceeded = "Se alcanzó la cuota diaria de la base de datos. Inténtalo mañana.",
-    errPermissionDenied = "Permiso denegado. Inicia sesión de nuevo o revisa los datos.",
-    errCloudUnavailable = "Sincronización no disponible temporalmente. Revisa tu conexión.",
-    errInvalidInput = "Revisa los valores introducidos.",
-    errCloudGeneric = "No se pudo completar la operación en la nube.",
-    authErrMissingActivity = "No se pudo iniciar Google Sign-In desde esta pantalla.",
-    authErrMissingConfig = "Falta la configuración de Google Sign-In (default_web_client_id).",
-    authErrNoCredentials = "No hay ninguna cuenta de Google disponible en este dispositivo. Añade una en Ajustes.",
-    authErrUnexpectedCredential = "Tipo de credencial inesperado.",
-    authErrSignInFailed = "No se pudo iniciar sesión con Google. Inténtalo de nuevo.",
-    snackProfileUpdated = "Perfil actualizado.",
-    snackTxSaved = { type -> "$type guardado." },
-    snackTxRemoved = "Movimiento eliminado.",
-    snackBudgetUpdated = { cat -> "Presupuesto actualizado para $cat." },
-    snackGoalAdded = "Meta de ahorro añadida.",
-    snackGoalDeposit = { name -> "Aportación añadida a $name." },
-    snackGoalDeleted = "Meta eliminada.",
-    snackScenarioPriceMin = "El precio de la vivienda debe ser al menos 10.000 €.",
-    snackScenarioDownPaymentMax = "La entrada no puede superar el precio de la vivienda.",
-    snackScenarioSaved = { label -> "Escenario «$label» guardado." },
-    snackScenarioRemoved = "Escenario eliminado.",
-    snackScenarioLoaded = { label -> "Cargado «$label»." },
-    snackAiCleared = "Conversación borrada.",
-    snackAiSaveFailed = "No se pudo guardar el mensaje en la nube.",
-
-    homeBaselinePlusExtra = { base, extra -> "Base $base + extras $extra" },
-    mortCatastroWarning = "Aviso fiscal: el ITP puede calcularse sobre el valor de referencia del Catastro si es superior al precio de compra.",
-    mortEligibilityCheckbox = "Confirmo que cumplo los requisitos legales de edad, renta y vivienda habitual de mi CCAA.",
-    mortNoReducedRate = "Esta CCAA no ofrece un tipo joven generalizado; se aplica el tipo general.",
-    mortTaxConfirmBadge = "Confirmar fuente oficial",
-    mortTaxVerifiedBadge = { src, period -> "Fuente: $src ($period)" },
-    mortTaxSourceLine = { src, period -> "Referencia: $src · $period" },
-    mortAffordSavingsNote = { expenses, down -> "Tras deducir impuestos y gastos ($expenses), quedan $down para la entrada." },
-
-    aiRemainingBadge = { left, total -> "$left/$total hoy" },
-    aiLimitReachedTitle = "Límite diario de consultas alcanzado",
-    aiLimitReachedBody = { limit -> "Has usado tus $limit consultas diarias del plan actual. El contador se reinicia a las 00:00 UTC (límite local orientativo; en producción se aplica en servidor)." },
-    aiCooldownMsg = { sec -> "Espera $sec s antes de enviar otra consulta." },
-    aiEmptyResponse = "El asistente devolvió una respuesta vacía.",
-    aiTimeoutError = "El asistente tardó demasiado en responder. Inténtalo en un momento.",
-    aiGenericError = "No se puede contactar con el asistente IA ahora mismo.",
-    aiLocalLimitNote = "Contador local orientativo (vista previa; no sustituye control de costes en servidor)",
-    aiViewPlans = "Ver planes",
-
-    mortAvailableSavings = "Ahorro total disponible (€)",
-    mortDesiredDownPayment = "Entrada deseada (€)",
-    mortMaxLtvTitle = { pct -> "Límite prudencial LTV: $pct%" },
-    mortMaxLtvAssumptionNote = "Supuesto prudencial configurable (no garantiza la aprobación bancaria).",
-    mortRemainingSavings = "Ahorro restante tras la compra",
-    mortSavingsShortfall = "Déficit de ahorro para la compra",
-    mortLtvComparisonTitle = "Ahorro necesario según financiación",
-    mortLtvPresetLabel = { pct -> "Hipoteca $pct% LTV" },
-    mortCashPresetLabel = "Compra al contado (0% LTV)",
-    mortOwnCashNeeded = "Capital propio necesario",
-    mortFinancedAmount = "Préstamo",
-    mortCoveredBySavings = "Cubierto",
-    mortExtraSavingsNeeded = { amt -> "Faltan $amt" },
-    mortBankApprovalDisclaimer = "Cumplir estos límites no garantiza que el banco conceda la hipoteca; depende de tasación, perfil de riesgo y FEIN.",
-    mortPrimaryAjdToggle = { pct -> "Aplicar AJD reducido vivienda habitual (${pct}%)" },
-    mortPrimaryAjdSub = "Primera vivienda habitual dentro de los límites legales de tu CCAA.",
-    mortTotalBaseJumpWarning = "Atención: en esta CCAA, superar el umbral aplica el tipo superior sobre el TOTAL del valor (salto fiscal, no marginal).",
-    mortLtvExceededBanner = { actual, max -> "Financiación del $actual% supera el límite prudencial del $max%. Requiere más ahorro o aval público/adicional." },
-    mortConstraintSavings = "Ahorro disponible",
-    mortConstraintIncome = "Esfuerzo mensual (35% DTI)",
-    mortConstraintLtv = "Límite prudencial LTV",
-    mortMaxPriceConstraintLine = { constraint, ltv -> "Limitado por: $constraint · LTV resultante: $ltv" },
-    errFixInvalidFields = "Corrige los campos marcados antes de guardar.",
-    errTitleRequired = "Introduce un título válido.",
-    errAmountPositive = "El importe debe ser mayor que 0 €.",
-    errInvalidMonths = "Introduce un número de meses válido.",
-    aiConsentTitle = "Consentimiento de privacidad (RGPD)",
-    aiConsentBody = "Antes de usar el asistente IA, confirma que autorizas el envío de un resumen financiero minimizado al backend seguro de FinanTool y a Gemini únicamente para generar explicaciones y comparativas personalizadas.",
-    aiConsentDataItems = listOf(
-        "Resumen numérico mensual: ingresos, gastos y ahorro disponible",
-        "Totales por categoría principal (sin nombres de comercios ni notas)",
-        "Resumen de metas y escenarios hipotecarios (sin etiquetas personales)",
-        "Tu pregunta actual y los últimos mensajes del chat",
-        "NO se envían tu email, nombre, teléfono ni identificadores personales",
-    ),
-    aiConsentAccept = "Aceptar y usar IA",
-    aiConsentDecline = "Rechazar",
-    aiConsentDeclinedTitle = "Asistente IA desactivado",
-    aiConsentDeclinedBody = "No se enviará ningún dato financiero a Gemini sin tu consentimiento explícito. Puedes activarlo cuando quieras.",
-    aiConsentEnableAgain = "Revisar consentimiento",
-    aiConsentRevoke = "Revocar consentimiento IA",
-    aiConsentRequiredSnack = "Acepta primero el aviso de privacidad para consultar al asistente IA.",
-    aiLocalQuotaDisclaimer = "Las cuotas y el consentimiento se validan de forma autoritativa en el servidor.",
-
-    aiBackendNotConfiguredTitle = "Backend de IA sin configurar",
-    aiBackendNotConfiguredBody = "Esta compilación todavía no tiene una URL HTTPS de staging/producción configurada (FINANTOOL_API_BASE_URL). Las llamadas directas a Gemini desde Android están desactivadas por seguridad.",
-    aiBackendNotConnectedBadge = "Sin backend",
-    aiServerPausedBadge = "IA en pausa",
-    aiPlanQuotaLine = { plan, used, limit, remaining -> "Plan $plan · $used/$limit usadas · $remaining restantes" },
-    aiQuotaLoading = "Consultando cuota…",
-    aiEmailNotVerifiedError = "Debes verificar tu correo electrónico antes de usar el asistente IA.",
-    aiUnauthorizedError = "Tu sesión ha caducado. Inicia sesión de nuevo.",
-    aiAppCheckError = "No se pudo verificar la integridad de la aplicación (App Check).",
-    aiForbiddenError = "No tienes permiso para realizar esta consulta.",
-    aiConflictInFlightError = "Ya hay una consulta en curso con esta misma petición. Espera un momento o reintenta.",
-    aiServiceDisabledTitle = "Asistente IA temporalmente desactivado",
-    aiServiceDisabledBody = "El servidor ha pausado temporalmente el servicio de IA. Tus datos siguen seguros y disponibles.",
-    aiNetworkError = "Error de conexión. Revisa tu red e inténtalo de nuevo.",
-    aiBadRequestError = "La consulta no cumple los límites permitidos (longitud o formato).",
-    aiRetryAction = "Reintentar",
-    aiConsentSyncFailed = "No se pudo sincronizar tu consentimiento con el servidor.",
-    aiConsentBackendNote = "Tu decisión se registra en el backend de FinanTool antes de enviar cualquier consulta.",
-)
-
-val EnglishStrings = FinanToolStrings(
-    ok = "OK",
-    cancel = "Cancel",
-    save = "Save",
-    add = "Add",
-    create = "Create",
-    delete = "Delete",
-    deposit = "Deposit",
-    perMonthShort = "/mo",
-    monthsShort = "mo",
-    yearsShort = "y",
-    spain = "Spain",
-    languageLabel = "Language",
-
-    navHome = "Home",
-    navMortgage = "Mortgage",
-    navSavings = "Savings",
-    navExpenses = "Expenses",
-    navAi = "AI",
-
-    authHeadline = "Master your money & Spanish mortgage.",
-    authSubtitle = "Track monthly cashflow, plan savings goals, estimate ITP/IVA closing costs across all 17 regions, and get instant AI guidance.",
-    authFeat1Title = "17-Region Mortgage Calculator",
-    authFeat1Sub = "ITP, IVA, IGIC, AJD, notary fees & 35% DTI affordability.",
-    authFeat2Title = "Savings & Budget Planner",
-    authFeat2Sub = "Emergency fund runway, compounding goals & category limits.",
-    authFeat3Title = "Gemini AI Financial Assistant",
-    authFeat3Sub = "Personalized Spanish mortgage comparisons & budgeting tips.",
-    authContinueGoogle = "Continue with Google",
-    authCheckingSession = "Checking session…",
-    authSigningIn = "Signing in…",
-    authFooterSecurity = "Private cloud sync secured per account via Firebase",
-
-    homeGreetingPrefix = "Good day",
-    homeFallbackName = "there",
-    homePlanSuffix = "plan",
-    homePlansChip = "Plans",
-    homeAvailableSavings = "Available savings",
-    homeSavedBadgeSuffix = "saved",
-    homeIncomeHint = "Tap Profile or Expenses to set your monthly income.",
-    homeMonthlyIncome = "Monthly income",
-    homeMonthlyExpenses = "Monthly expenses",
-    quickLog = "Log",
-    quickMortgage = "Mortgage",
-    quickGoals = "Goals",
-    quickAskAi = "Ask AI",
-    quickAiPrompt = "Analyze my current month cashflow and suggest one concrete improvement.",
-    homeEfTitle = "Emergency Fund",
-    homeEfTargetPrefix = "Target:",
-    homeEfTargetSuffix = "months of expenses",
-    homeEfSavedSuffix = "saved",
-    homeEfGoalPrefix = "Goal",
-    homeEfAddExpenses = "Add expenses to calculate",
-    homeSpotlightBadge = "SPAIN MORTGAGE",
-    homeSpotlightTitle = "Calculate true buying cost",
-    homeSpotlightSub = "Compare ITP, IVA, AJD, notary fees & Banco de España 35% DTI.",
-    homeGoalsTitle = "Savings Goals",
-    homeManage = "Manage",
-    homeNoGoalsTitle = "No savings goals yet",
-    homeNoGoalsSub = "Set a home deposit or emergency fund target to track monthly projections.",
-    homeCreateGoal = "Create goal",
-    homeRecentTitle = "Recent Activity",
-    homeSeeAll = "See all",
-    homeNoEntriesTitle = "No entries this month",
-    homeNoEntriesSub = "Log your income or daily expenses to unlock spending analytics and budgets.",
-    homeAddTransaction = "Add transaction",
-    homeOf = "of",
-
-    mortTitle = "Spanish Mortgage",
-    mortSubtitle = "French amortization · ITP/IVA/IGIC/AJD · Banco de España 35% DTI",
-    mortEstMonthly = "Estimated monthly payment",
-    mortLoan = "Loan",
-    mortLtv = "LTV",
-    mortCashNeeded = "Cash needed",
-    mortDti = "DTI",
-    mortLtvWarning = "LTV above 80%: most Spanish banks require ≥20% down payment unless you qualify for a public guarantee.",
-    mortParamsTitle = "Loan Parameters",
-    mortPropertyPrice = "Property price (€)",
-    mortDownPayment = "Down payment (€)",
-    mortInterestTin = "Interest TIN (%)",
-    mortDurationPrefix = "Duration:",
-    mortRateType = "Rate type",
-    mortCondition = "Property condition",
-    mortRegionLabel = "Autonomous Community",
-    mortYoungBuyerTitle = "Young buyer reduced ITP (est.)",
-    mortYoungBuyerSub = { rate -> "Applies indicative reduced rate ($rate%) subject to regional age/income caps." },
-    mortAffordTitle = "Affordability Inputs",
-    mortNetIncome = "Net income (€/mo)",
-    mortExistingDebt = "Existing debts (€/mo)",
-    mortCostsTitle = { region -> "Spanish Purchase Costs ($region)" },
-    mortNotary = "Notary fees (Notaría est.)",
-    mortRegistry = "Property Registry (Registro est.)",
-    mortGestoria = "Administrative agency (Gestoría)",
-    mortValuation = "Valuation (Tasación est.)",
-    mortTotalTaxesFees = "Total taxes & expenses",
-    mortTotalCash = "Total upfront cash required",
-    mortTotalInterest = { yrs -> "Total interest over ${yrs}y" },
-    mortMaxAffordable = "Max affordable price (35% DTI)",
-    mortEstimateNote = "Indicative estimate only. Exact ITP/AJD brackets, exemptions, notary fees, and binding mortgage terms depend on your Autonomous Community and bank FEIN.",
-    mortAmortTitle = "Cumulative Amortization",
-    mortPrincipal = "Principal",
-    mortInterest = "Interest",
-    mortSaveScenario = "Save scenario",
-    mortAiCompare = "AI compare",
-    mortSavedTitle = { count -> "Saved Scenarios ($count)" },
-    mortNoScenariosTitle = "Compare offers side-by-side",
-    mortNoScenariosSub = "Save two or more scenarios (e.g., Fixed 3.0% vs Mixed 2.6% or Madrid vs Andalucía) to compare total cost.",
-    mortSaveDialogTitle = "Save Mortgage Scenario",
-    mortScenarioLabel = "Scenario label",
-    mortScenarioHint = "e.g., Fixed 3.1% Madrid",
-    mortMonthlyCol = "Monthly",
-    mortDefaultLabel = "My Spanish Home",
-
-    savTitle = "Savings Planner",
-    savSubtitle = "Goals, emergency fund & compound projections",
-    savNewGoal = "New goal",
-    savTotalSaved = "Total saved across goals",
-    savMonthlyPace = "Monthly pace",
-    savActiveGoals = "Active goals",
-    savEfTitle = "Emergency Fund Cushion",
-    savEfShortfall = { amt -> "Add a goal with type \"Emergency Fund\". Shortfall: $amt." },
-    savEfFullyFunded = { amt -> "Fully funded target of $amt!" },
-    savEfNeedExpenses = { mo -> "Log your monthly expenses so we can size your $mo-month cushion." },
-    savProjectionsTitle = "Goal Projections",
-    savNoGoalsTitle = "Start building your first goal",
-    savNoGoalsSub = "Track a house deposit for Spain, emergency cushion, or long-term investing with compound interest projections.",
-    savAddFirstGoal = "Add first goal",
-    savOnTrack = "On track",
-    savNeedsMore = { extra -> "Needs +$extra/mo" },
-    savOver50Yrs = ">50 yrs at pace",
-    savGoalReached = "Goal reached!",
-    savMonthsToTarget = { mo -> "$mo mo to target" },
-    savProjected = { amt -> "Projected ($amt)" },
-    savInterestEarned = { amt -> "Interest (+$amt)" },
-    savNewGoalDialogTitle = "New Savings Goal",
-    savGoalName = "Goal name",
-    savGoalNameHint = "e.g., Madrid apartment deposit",
-    savTarget = "Target (€)",
-    savSaved = "Saved (€)",
-    savMonthly = "Monthly (€)",
-    savApy = "APY (%)",
-    savHorizonMonths = "Horizon (months)",
-    savDepositTitle = { name -> "Add to $name" },
-    savDepositAmount = "Deposit amount (€)",
-    savApyHorizonLine = { type, apy, months -> "$type · $apy% APY · $months mo horizon" },
-
-    expTitle = "Expenses & Budgets",
-    expSubtitle = "Track income, spending analytics & limits",
-    expSpent = "Spent",
-    expIncome = "Income",
-    expExpenses = "Expenses",
-    expNet = "Net",
-    expTopPrefix = "Top:",
-    expBudgetsTitle = "Monthly Budgets",
-    expSetLimit = "Set limit",
-    expNoBudgetsTitle = { month -> "No category limits for $month" },
-    expNoBudgetsSub = "Tap to set caps for Groceries, Dining, Housing or Leisure.",
-    expTransactionsTitle = "Transactions",
-    expFilterAll = "All",
-    expFilterIncome = "Income",
-    expFilterExpense = "Expenses",
-    expNoEntriesTitle = "No matching entries",
-    expNoEntriesSub = { month -> "Add your salary, rent, Mercadona groceries, or subscriptions for $month." },
-    expAddEntry = "Add Entry",
-    expDescription = "Description",
-    expAmount = "Amount (€)",
-    expNoteOptional = "Note (optional)",
-    expCategory = "Category",
-    expBudgetDialogTitle = "Set Monthly Budget",
-    expMonthlyLimit = "Monthly limit (€)",
-
-    aiSubtitle = "Context-aware Spanish finance & mortgage assistant",
-    aiClear = "Clear conversation",
-    aiEmptyTitle = "Ask anything about your finances",
-    aiEmptySub = "I can analyze your current month cashflow, savings goals, and saved Spanish mortgage scenarios.",
-    aiAnalyzing = "Analyzing your numbers…",
-    aiInputHint = "Ask about budgets, taxes or mortgages…",
-    aiSuggestedPrompts = listOf(
-        "Compare fixed vs variable mortgage in Spain right now",
-        "Review my monthly budget and find €200 in savings",
-        "Explain ITP vs IVA + AJD when buying in Madrid vs Cataluña",
-        "How fast can I build a 6-month emergency fund?",
-    ),
-
-    plansTitle = "FinanTool Premium",
-    plansSubtitle = "One subscription (monthly or annual) with the exact same Premium features and server-side verification.",
-    plansBillingNotice = "Prices shown come directly from Google Play when the store and backend are available.",
-    plansCurrent = "Current Plan",
-    plansPendingBtn = "Unavailable in this environment",
-    planFreeName = "Free",
-    planFreePeriod = "Forever",
-    planFreeFeatures = listOf(
-        "Dashboard, income, expenses & budgets",
-        "Spanish mortgage & tax calculator",
-        "Savings goals & emergency fund",
-        "5 daily AI Assistant queries",
-    ),
-    planPremiumName = "FinanTool Premium",
-    planPremiumPeriod = "per month",
-    planPremiumBadge = "RECOMMENDED",
-    planPremiumFeatures = listOf(
-        "50 daily AI Assistant queries",
-        "All calculators, budgets & savings goals",
-        "Secure sync across Android devices",
-        "Identical access on monthly and annual plans",
-    ),
-    planKitName = "Homebuyer Kit (legacy)",
-    planKitPeriod = "legacy access",
-    planKitBadge = "LEGACY",
-    planKitFeatures = listOf(
-        "Your legacy data and access remain preserved",
-    ),
-    planBundleName = "Premium + Kit (legacy)",
-    billingMonthlyLabel = "Monthly",
-    billingAnnualLabel = "Annual",
-    billingSaveBadge = { pct -> "Save $pct%" },
-    billingPriceUnavailable = "Price loaded from Google Play",
-    billingSubscribeCta = "Subscribe with Google Play",
-    billingProcessingCta = "Processing…",
-    billingCurrentPlanCta = "Active plan",
-    billingRestoreCta = "Restore purchases",
-    billingManageCta = "Manage subscription in Google Play",
-    billingRefreshCta = "Refresh status",
-    billingBackendUnconfigured = "Backend not configured yet (FINANTOOL_API_BASE_URL is empty). Purchases and subscription verification stay disabled until staging is connected.",
-    billingAutoRenewDisclosure = "Subscriptions renew automatically unless canceled in Google Play at least 24 hours before the end of the current period. FinanTool never charges outside Google Play or cancels subscriptions directly in-app.",
-    billingSameFeaturesNote = "Monthly and annual plans unlock the exact same Premium features.",
-    billingAiQuotaLine = { limit -> "AI quota: $limit queries/day" },
-    billingLegacyNote = "Your legacy plan remains preserved and no data is deleted.",
-    billingStatusActive = "Active",
-    billingStatusGrace = "Grace period",
-    billingStatusCanceled = "Canceled (active)",
-    billingStatusPending = "Payment pending",
-    billingStatusIncomplete = "Payment incomplete",
-    billingStatusOnHold = "Account on hold",
-    billingStatusPaused = "Paused",
-    billingStatusExpired = "Expired",
-    billingStatusRevoked = "Revoked",
-    billingStatusFree = "Free plan",
-    billingExpiryLabel = { date -> "Valid until: $date" },
-    billingCancelAtPeriodEndNote = "Auto-renewal is off. You will keep Premium access until the end of the current period.",
-    billingRetryVerifyCta = "Retry verification",
-    billingFbSuccess = "Subscription verified by server. Premium access is active.",
-    billingFbPending = "Payment is pending confirmation on Google Play. Premium activates automatically once verified by the server.",
-    billingFbCanceled = "Purchase canceled. No charge was made.",
-    billingFbRestoreSuccess = "Subscription restored and verified successfully.",
-    billingFbRestoreEmpty = "No active subscriptions found for this account.",
-    billingFbPlayUnavailable = "Google Play Billing is unavailable on this device or session.",
-    billingFbProductUnavailable = "The finantool_premium product is not yet available on Google Play.",
-    billingFbAlreadyOwned = "You already own this subscription. Tap \"Restore purchases\" to sync.",
-    billingFbInvalidPurchase = "Invalid purchase payload. Refresh status or try again.",
-    billingFbAccountMismatch = "This purchase does not match the currently signed-in account.",
-    billingFbTokenOtherAccount = "This purchase is already linked to another FinanTool account.",
-    billingFbUnauthorized = "Your session expired. Please sign in again.",
-    billingFbAppCheck = "App integrity verification (App Check) failed.",
-    billingFbEmailUnverified = "Please verify your email before activating a subscription.",
-    billingFbGooglePlayApiError = "Could not confirm the purchase with Google Play right now. Tap \"Retry verification\" in a moment.",
-    billingFbTimeout = "Verification request timed out. No local access was granted.",
-    billingFbNetwork = "Network error while verifying subscription. No local access was granted.",
-    billingFbServiceUnavailable = "Subscription verification service is temporarily unavailable.",
-    billingFbAccountRegistrationRequired = "Sync your account status with the server before starting a purchase.",
-    billingFbRejected = "The server could not validate this purchase. If you were charged, tap \"Restore purchases\".",
-    billingOpenPlayError = "Could not open Google Play Store on this device.",
-
-    profTitle = "Profile & Settings",
-    profDisplayName = "Display name",
-    profBaselineIncome = "Baseline income (€/mo)",
-    profEfTarget = "EF Target (mo)",
-    profSave = "Save profile",
-    profBackendTitle = "Existing Express / Cloud Run Backend",
-    profBackendSub = "Optional: paste your verified fjor21/finantool Cloud Run URL to test connectivity via Retrofit. Leaves Firestore & Gemini running natively.",
-    profBackendUrlLabel = "Base URL (https://…)",
-    profTestHealth = "Test /health",
-    profNotConnected = "Not connected",
-    profChecking = "Checking…",
-    profConnected = { s -> "Connected ($s)" },
-    profInvalidUrl = "Enter a valid https:// URL.",
-    profSignOut = "Sign out",
-
-    txTypeIncome = "Income",
-    txTypeExpense = "Expense",
-    catSalary = "Salary",
-    catFreelance = "Freelance",
-    catRental = "Rental",
-    catInvestments = "Investments",
-    catOtherIncome = "Other income",
-    catHousing = "Housing",
-    catGroceries = "Groceries",
-    catTransport = "Transport",
-    catDining = "Dining",
-    catUtilities = "Utilities",
-    catHealth = "Health",
-    catEntertainment = "Leisure",
-    catShopping = "Shopping",
-    catSubscriptions = "Subscriptions",
-    catEducation = "Education",
-    catSavingsTransfer = "Savings",
-    catOtherExpense = "Other",
-    goalEmergency = "Emergency Fund",
-    goalHomeDeposit = "Home Deposit",
-    goalTravel = "Travel",
-    goalRetirement = "Retirement",
-    goalEducation = "Education",
-    goalCustom = "Custom",
-    rateFixed = "Fixed",
-    rateVariable = "Variable",
-    rateMixed = "Mixed",
-    condResale = "Resale (ITP)",
-    condNewBuild = "New Build (IVA/IGIC)",
-    affordComfortable = "Comfortable (≤30%)",
-    affordCaution = "Manageable (30–35%)",
-    affordStretched = "Stretched (>35%)",
-    affordUnknown = "Add income",
-
-    errorLabel = "Error",
-    sendLabel = "Send",
-    errQuotaExceeded = "Daily cloud database quota exceeded. Please try again tomorrow.",
-    errPermissionDenied = "Permission denied. Please sign in again or check your entry values.",
-    errCloudUnavailable = "Cloud sync is temporarily unavailable. Check your connection.",
-    errInvalidInput = "Please check the entered values.",
-    errCloudGeneric = "Cloud operation failed.",
-    authErrMissingActivity = "Unable to launch Google Sign-In without an Activity context.",
-    authErrMissingConfig = "Google Sign-In configuration missing (default_web_client_id).",
-    authErrNoCredentials = "No Google account found on this device. Add one in Settings and try again.",
-    authErrUnexpectedCredential = "Unexpected credential type returned.",
-    authErrSignInFailed = "Google Sign-In failed. Please try again.",
-    snackProfileUpdated = "Profile updated.",
-    snackTxSaved = { type -> "$type saved." },
-    snackTxRemoved = "Transaction removed.",
-    snackBudgetUpdated = { cat -> "Budget updated for $cat." },
-    snackGoalAdded = "Savings goal added.",
-    snackGoalDeposit = { name -> "Contribution added to $name." },
-    snackGoalDeleted = "Goal deleted.",
-    snackScenarioPriceMin = "Property price must be at least €10,000.",
-    snackScenarioDownPaymentMax = "Down payment cannot exceed property price.",
-    snackScenarioSaved = { label -> "Scenario \"$label\" saved." },
-    snackScenarioRemoved = "Scenario removed.",
-    snackScenarioLoaded = { label -> "Loaded \"$label\"." },
-    snackAiCleared = "Conversation cleared.",
-    snackAiSaveFailed = "Could not save message to the cloud.",
-
-    homeBaselinePlusExtra = { base, extra -> "Baseline $base + extra $extra" },
-    mortCatastroWarning = "Tax notice: ITP may legally be calculated on the Catastro reference value (valor de referencia) if it exceeds the purchase price.",
-    mortEligibilityCheckbox = "I confirm I meet my region's legal age, income, and primary-residence eligibility requirements.",
-    mortNoReducedRate = "This region has no blanket young-buyer reduced ITP; the general rate is applied.",
-    mortTaxConfirmBadge = "Confirm official source",
-    mortTaxVerifiedBadge = { src, period -> "Source: $src ($period)" },
-    mortTaxSourceLine = { src, period -> "Reference: $src · $period" },
-    mortAffordSavingsNote = { expenses, down -> "After deducting taxes & fees ($expenses), $down remains for down payment." },
-
-    aiRemainingBadge = { left, total -> "$left/$total today" },
-    aiLimitReachedTitle = "Daily AI limit reached",
-    aiLimitReachedBody = { limit -> "You have used all $limit daily messages for your current plan. Resets at 00:00 UTC (local UX guard; production enforces server-side)." },
-    aiCooldownMsg = { sec -> "Please wait ${sec}s before sending another message." },
-    aiEmptyResponse = "Assistant returned an empty response.",
-    aiTimeoutError = "The assistant timed out. Please try again in a moment.",
-    aiGenericError = "Unable to reach the AI assistant right now.",
-    aiLocalLimitNote = "Local preview counter only (does not replace server-side cost enforcement)",
-    aiViewPlans = "View plans",
-
-    mortAvailableSavings = "Total available savings (€)",
-    mortDesiredDownPayment = "Desired down payment (€)",
-    mortMaxLtvTitle = { pct -> "Prudential LTV cap: $pct%" },
-    mortMaxLtvAssumptionNote = "Configurable prudential assumption (does not guarantee bank approval).",
-    mortRemainingSavings = "Remaining savings after purchase",
-    mortSavingsShortfall = "Savings shortfall for purchase",
-    mortLtvComparisonTitle = "Savings needed by financing tier",
-    mortLtvPresetLabel = { pct -> "$pct% LTV mortgage" },
-    mortCashPresetLabel = "Cash purchase (0% LTV)",
-    mortOwnCashNeeded = "Own cash needed",
-    mortFinancedAmount = "Loan",
-    mortCoveredBySavings = "Covered",
-    mortExtraSavingsNeeded = { amt -> "Short by $amt" },
-    mortBankApprovalDisclaimer = "Meeting these limits does not guarantee mortgage approval; final terms depend on valuation, underwriting, and FEIN.",
-    mortPrimaryAjdToggle = { pct -> "Apply reduced primary-home AJD (${pct}%)" },
-    mortPrimaryAjdSub = "First primary residence within your region's statutory limits.",
-    mortTotalBaseJumpWarning = "Heads-up: in this region, crossing the threshold applies the higher rate to the FULL base (cliff jump, not marginal).",
-    mortLtvExceededBanner = { actual, max -> "Financing at $actual% exceeds the $max% prudential cap. More savings or a public guarantee may be required." },
-    mortConstraintSavings = "Available savings",
-    mortConstraintIncome = "Monthly effort (35% DTI)",
-    mortConstraintLtv = "Prudential LTV cap",
-    mortMaxPriceConstraintLine = { constraint, ltv -> "Binding limit: $constraint · Resulting LTV: $ltv" },
-    errFixInvalidFields = "Please fix the highlighted fields before saving.",
-    errTitleRequired = "Please enter a valid title.",
-    errAmountPositive = "Amount must be greater than €0.",
-    errInvalidMonths = "Enter a valid number of months.",
-    aiConsentTitle = "Privacy consent (GDPR)",
-    aiConsentBody = "Before using the AI assistant, confirm that you allow sending a minimized financial summary to FinanTool's secure backend and Gemini solely to generate personalized explanations and comparisons.",
-    aiConsentDataItems = listOf(
-        "Monthly numeric summary: income, expenses, and available savings",
-        "Top spending category totals (no merchant names or notes)",
-        "Savings goal and mortgage scenario summaries (no custom labels)",
-        "Your current question and recent chat messages",
-        "Your email, name, phone number, and personal IDs are NOT sent",
-    ),
-    aiConsentAccept = "Accept & use AI",
-    aiConsentDecline = "Decline",
-    aiConsentDeclinedTitle = "AI assistant paused",
-    aiConsentDeclinedBody = "No financial data is sent to Gemini without your explicit consent. You can enable it anytime.",
-    aiConsentEnableAgain = "Review consent",
-    aiConsentRevoke = "Revoke AI consent",
-    aiConsentRequiredSnack = "Please accept the privacy notice before using the AI assistant.",
-    aiLocalQuotaDisclaimer = "Quotas and consent are enforced authoritatively by the server.",
-
-    aiBackendNotConfiguredTitle = "AI backend not configured",
-    aiBackendNotConfiguredBody = "This build has no HTTPS staging/production URL configured yet (FINANTOOL_API_BASE_URL). Direct Android-to-Gemini calls are disabled for security.",
-    aiBackendNotConnectedBadge = "No backend",
-    aiServerPausedBadge = "AI paused",
-    aiPlanQuotaLine = { plan, used, limit, remaining -> "Plan $plan · $used/$limit used · $remaining left" },
-    aiQuotaLoading = "Checking quota…",
-    aiEmailNotVerifiedError = "Please verify your email address before using the AI assistant.",
-    aiUnauthorizedError = "Your session has expired. Please sign in again.",
-    aiAppCheckError = "Could not verify app integrity (App Check).",
-    aiForbiddenError = "You do not have permission to run this request.",
-    aiConflictInFlightError = "A request with this idempotency key is already in progress. Please wait or retry.",
-    aiServiceDisabledTitle = "AI assistant temporarily disabled",
-    aiServiceDisabledBody = "The server has temporarily paused the AI service. Your financial data remains safe and available.",
-    aiNetworkError = "Network error. Check your connection and try again.",
-    aiBadRequestError = "Your message exceeds allowed size or format limits.",
-    aiRetryAction = "Retry",
-    aiConsentSyncFailed = "Could not sync your consent choice with the server.",
-    aiConsentBackendNote = "Your choice is recorded on the FinanTool backend before any prompt is sent.",
-)
+    val aiBackendNotConfiguredTitle: String
+    val aiBackendNotConfiguredBody: String
+    val aiBackendNotConnectedBadge: String
+    val aiServerPausedBadge: String
+    val aiPlanQuotaLine: (String, Int, Int, Int) -> String
+    val aiQuotaLoading: String
+    val aiEmailNotVerifiedError: String
+    val aiUnauthorizedError: String
+    val aiAppCheckError: String
+    val aiForbiddenError: String
+    val aiConflictInFlightError: String
+    val aiServiceDisabledTitle: String
+    val aiServiceDisabledBody: String
+    val aiNetworkError: String
+    val aiBadRequestError: String
+    val aiRetryAction: String
+    val aiConsentSyncFailed: String
+    val aiConsentBackendNote: String
+}

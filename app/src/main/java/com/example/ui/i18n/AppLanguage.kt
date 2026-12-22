@@ -50,7 +50,7 @@ class LanguagePreferences(private val context: Context) {
 }
 
 val LocalAppLanguage = compositionLocalOf { AppLanguage.ES }
-val LocalStrings = compositionLocalOf { SpanishStrings }
+val LocalStrings = compositionLocalOf<FinanToolStrings> { SpanishStrings }
 
 fun stringsFor(language: AppLanguage): FinanToolStrings = when (language) {
     AppLanguage.ES -> SpanishStrings
